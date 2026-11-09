@@ -1,0 +1,19 @@
+{
+  "name": "Captura de Cocina · Los Chitos",
+  "short_name": "Cocina Chitos",
+  "description": "Registro diario de producción y mermas de Los Chitos.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FBF8F4",
+  "theme_color": "#D81E14",
+  "icons": [
+    {
+      "src": "icono.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
