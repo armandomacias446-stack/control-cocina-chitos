@@ -198,3 +198,37 @@ Para un restaurante con un registro cada pocos minutos, ninguno te va a estorbar
 - **GitHub Pages:** 100 GB de tráfico al mes y 10 publicaciones por hora. Una tablet y tu celular no se acercan.
 
 Si algún día te acercas a un límite, es porque creciste lo suficiente para pagarlo.
+
+---
+
+# Módulo de caja · Registro de clientes
+
+Agrega un tercer enlace a tu app:
+
+| Enlace | Para quién | Acceso |
+|---|---|---|
+| `…/control-cocina-chitos/clientes.html` | La caja. Registra cada visita: ¿primera vez?, cómo nos conoció y WhatsApp opcional. | Usuario = teléfono de la empleada · Contraseña = su nombre |
+
+Y en tu panel aparece una pestaña nueva: **Clientes**, y en **Ajustes** la tarjeta **Empleadas de caja**.
+
+## Montaje
+
+1. **Base de datos:** ya está creada en tu proyecto `los-chitos` de Supabase (tablas `empleados_caja`, `visitas_clientes`, `clientes_contacto`). `clientes.sql` queda como respaldo; si algún día recreas el proyecto, córrelo en SQL Editor. **No lo subas a GitHub.**
+2. **GitHub → tu repositorio → Add file → Upload files.** Sube: `clientes.html` · `manifest-caja.json` · `panel.html` · `config.js`
+3. Entra a tu **panel → Ajustes → Empleadas de caja** y da de alta a cada empleada con su teléfono y su nombre.
+4. En el aparato de caja abre `https://armandomacias446-stack.github.io/control-cocina-chitos/clientes.html` → menú del navegador → **Agregar a pantalla de inicio**. La empleada entra con su teléfono y su nombre.
+
+## Cómo queda protegida la información
+
+| Quién | Qué puede hacer |
+|---|---|
+| Empleada con su usuario | Registrar visitas a su nombre. Ver las visitas de hoy (sin teléfonos de clientes). Borrar **sus** registros dentro de 2 horas. |
+| Cualquiera sin usuario válido | Nada: la base de datos rechaza el registro. |
+| Nadie desde la caja | Puede leer los WhatsApp de clientes ni la lista de empleadas. |
+| Tú, con tu contraseña del panel | Todo. |
+
+**Ojo:** el nombre como contraseña sirve para saber *quién* registró, no para proteger algo valioso, porque cualquiera que conozca a la empleada sabe su nombre. Por eso la caja no puede ver datos sensibles. Cuando alguien deje de trabajar, **desactívala** en Ajustes ese mismo día.
+
+## Para cambiar opciones
+
+En `config.js`, la lista `CANALES` (cómo nos conoció). Si empiezas a anunciarte en un canal nuevo, agrégalo ahí para que la caja tenga botón para registrarlo.

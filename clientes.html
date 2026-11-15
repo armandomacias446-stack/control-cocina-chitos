@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#D81E14">
+<meta name="robots" content="noindex,nofollow">
+<title>Caja · Clientes · Los Chitos</title>
+<link rel="manifest" href="manifest-caja.json">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="estilos.css">
+<style>
+  .grande{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .grande button{min-height:76px;border-radius:var(--r);border:2px solid var(--borde-fuerte);background:var(--superficie);
+    font-weight:700;font-size:17px;color:var(--tinta);line-height:1.15;padding:10px}
+  .grande button small{display:block;font-weight:500;font-size:12px;color:var(--tinta-3);margin-top:3px}
+  .grande button[aria-pressed="true"].nuevo{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+  .grande button[aria-pressed="true"].regresa{border-color:var(--prod);background:var(--superficie-2);color:var(--prod)}
+  .paso{display:flex;flex-direction:column;gap:8px}
+  .paso>.eyebrow b{color:var(--rojo)}
+  .guion{font-size:14px;color:var(--tinta-2);background:var(--superficie-2);border-radius:10px;padding:9px 12px;border-left:3px solid var(--amarillo)}
+  .txt-in{width:100%;padding:12px 14px;border:1px solid var(--borde-fuerte);border-radius:10px;background:var(--superficie);font-size:18px}
+  details.contacto{border:1px dashed var(--borde-fuerte);border-radius:var(--r);padding:10px 12px;background:var(--superficie)}
+  details.contacto summary{font-weight:700;cursor:pointer;list-style:none}
+  details.contacto summary::-webkit-details-marker{display:none}
+  details.contacto summary::before{content:"＋ "}
+  details.contacto[open] summary::before{content:"－ "}
+  .check{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin-top:4px}
+  .check input{width:22px;height:22px;flex:none;margin-top:1px}
+  .err{color:var(--merma);font-size:13px;font-weight:600}
+  .item.nv{border-left-color:var(--ok)}
+  .fila .et{min-width:0;overflow-wrap:anywhere}
+  .fijo-abajo{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:20;padding-top:6px;background:linear-gradient(transparent,var(--bg) 30%)}
+  .ver{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--tinta-2);margin-top:6px}
+  .ver input{width:18px;height:18px}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="marca">Los Chitos<small>Caja · Clientes</small></div>
+    <button class="quien" id="btnQuien" hidden><i class="estado-con" id="estadoCon"></i><span id="quienTxt"></span></button>
+  </div>
+</header>
+
+<main>
+  <section class="vista" id="v-entrar"></section>
+  <section class="vista" id="v-registrar" hidden></section>
+  <section class="vista" id="v-hoy" hidden></section>
+</main>
+
+<nav class="botnav" id="barra" hidden><div class="botnav-in" id="nav"></div></nav>
+<div id="modales"></div>
+<div id="toasts"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script src="comun.js"></script>
+<script>
+(function(){
+"use strict";
+var C = window.CH, CFG = window.CHITOS || {};
+var el = C.el, esc = C.esc, toast = C.toast;
+
+var CANALES = CFG.CANALES || ["TikTok","Instagram","Facebook","Google Maps","Recomendación","Pasaba por aquí","Otro"];
+var K_SESION = "chitos.caja.sesion.v1", K_COLA = "chitos.caja.cola.v2";
+
+var S = {
+  sb:null, listo:false, error:null,
+  sesion: C.leeJSON(K_SESION, null),       // {tel, clave, nombre}
+  visitas:[], cola: C.leeJSON(K_COLA, []),
+  vista:"registrar"
+};
+function formVacio(){ return { primera:null, canal:"", nombre:"", whatsapp:"", acepta:false, intento:false }; }
+var F = formVacio();
+
+/* ================= arranque ================= */
+function arranca(){
+  pintaNav();
+  if(C.configurado()) S.sb = C.conecta();
+  if(!S.sb) S.error = "sin-configurar";
+  window.addEventListener("online", function(){ if(S.sesion){ vaciaCola(); carga(); } });
+  if(!S.sesion){ muestra("entrar"); return; }
+  muestra("registrar");
+  carga(); vaciaCola();
+  setInterval(function(){ if(!document.hidden && S.sesion){ carga(); vaciaCola(); } }, 90000);
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden && S.sesion){ carga(); vaciaCola(); } });
+}
+
+function muestra(v){
+  S.vista = v;
+  var dentro = v !== "entrar";
+  el("v-entrar").hidden = dentro;
+  el("v-registrar").hidden = v !== "registrar";
+  el("v-hoy").hidden = v !== "hoy";
+  el("barra").hidden = !dentro;
+  el("btnQuien").hidden = !dentro;
+  if(!dentro){ renderEntrar(); return; }
+  render();
+}
+
+async function carga(){
+  if(!S.sb) return;
+  try{
+    var r = await S.sb.from("visitas_clientes")
+      .select("id,fecha,primera_vez,canal,usuario,creado_en")
+      .eq("sucursal", CFG.SUCURSAL || "matriz").gte("fecha", C.sumaDias(C.hoyISO(), -1))
+      .order("creado_en", {ascending:false}).limit(1000);
+    if(r.error) throw r.error;
+    S.visitas = r.data || []; S.listo = true; S.error = null;
+  }catch(e){
+    S.error = /visitas_clientes|does not exist|schema cache/i.test((e && e.message) || "") ? "sin-tabla" : (S.listo ? "lento" : "sin-conexion");
+  }
+  if(S.vista === "hoy") render(); else if(S.vista === "registrar") pintaEstado();
+}
+
+/* ================= entrar ================= */
+function soloDigitos(s){
+  var d = String(s||"").replace(/\D/g, "");
+  if(d.length === 12 && d.indexOf("52") === 0) d = d.slice(2);
+  if(d.length === 13 && d.indexOf("521") === 0) d = d.slice(3);
+  return d;
+}
+function renderEntrar(){
+  var aviso = S.error === "sin-configurar"
+    ? '<div class="aviso gr"><span class="ic">⚙</span><div><b>Falta conectar la base de datos</b>Revisa <b>config.js</b>.</div></div>' : "";
+  el("v-entrar").innerHTML =
+    '<div class="acceso"><div class="card">'+aviso+
+    '<h2 style="font-size:22px">Entrar a caja</h2>'+
+    '<p class="nota">Cada cliente que registres queda a tu nombre.</p>'+
+    '<form id="fEntrar" autocomplete="on">'+
+    '<div class="campo"><label for="telE">Usuario · tu número de teléfono</label>'+
+      '<input id="telE" class="txt-in" type="tel" inputmode="numeric" maxlength="20" autocomplete="username" placeholder="492 000 0000"></div>'+
+    '<div class="campo"><label for="claveE">Contraseña · tu nombre</label>'+
+      '<input id="claveE" class="txt-in" type="password" autocomplete="current-password" placeholder="Como te dio de alta el encargado">'+
+      '<label class="ver"><input type="checkbox" id="verE"> Mostrar</label></div>'+
+    '<button class="btn prim" id="btnEntrar" type="submit">Entrar</button>'+
+    '<p class="err" id="errE" hidden style="margin-top:10px"></p>'+
+    '</form>'+
+    '<p class="nota">¿No puedes entrar? Pide al encargado que te dé de alta en el panel, con tu teléfono y tu nombre.</p>'+
+    '</div></div>';
+  el("verE").onchange = function(){ el("claveE").type = this.checked ? "text" : "password"; };
+  el("fEntrar").onsubmit = function(e){ e.preventDefault(); entrar(); };
+}
+async function entrar(){
+  var tel = soloDigitos(el("telE").value), clave = (el("claveE").value || "").trim(), err = el("errE");
+  function falla(m){ err.hidden = false; err.textContent = m; }
+  if(tel.length !== 10) return falla("El teléfono debe tener 10 dígitos.");
+  if(clave.length < 2) return falla("Escribe tu nombre.");
+  if(!S.sb) return falla("La app no está conectada a la base de datos.");
+  var b = el("btnEntrar"); b.disabled = true; b.textContent = "Entrando…";
+  try{
+    var r = await S.sb.rpc("caja_entrar", { p_tel: tel, p_nombre: clave });
+    if(r.error) throw r.error;
+    S.sesion = { tel: tel, clave: clave, nombre: r.data };
+    C.guardaJSON(K_SESION, S.sesion);
+    toast("Hola, " + r.data);
+    F = formVacio(); muestra("registrar"); arrancaTrasEntrar();
+  }catch(e){
+    var m = (e && e.message) || "";
+    falla(/credenciales/.test(m) ? "Teléfono o nombre incorrectos, o tu usuario no está activo." :
+          /caja_entrar|does not exist|schema cache/i.test(m) ? "Falta crear las tablas de clientes en la base de datos." :
+          "Sin conexión. Para entrar la primera vez necesitas internet.");
+    b.disabled = false; b.textContent = "Entrar";
+  }
+}
+function arrancaTrasEntrar(){ carga(); vaciaCola(); }
+function salir(){
+  if(S.cola.length){ toast("Hay visitas sin enviar. Conéctate a internet antes de salir."); return; }
+  S.sesion = null; C.guardaJSON(K_SESION, null);
+  C.cierraModal(); F = formVacio(); muestra("entrar");
+}
+el("btnQuien").addEventListener("click", function(){
+  leeCampos();
+  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true">'+
+    '<div class="sheet-head"><h2>'+esc(S.sesion ? S.sesion.nombre : "")+'</h2><button class="cerrar" data-cerrar="1" aria-label="Cerrar">×</button></div>'+
+    '<p class="nota">Usuario: '+esc(S.sesion ? S.sesion.tel : "")+'. Al terminar tu turno, sal para que la siguiente persona entre con su usuario.</p>'+
+    '<button class="btn merma" data-salir="1">Cerrar sesión</button>'+
+    '<button class="btn sec" data-cerrar="1">Seguir aquí</button></div></div>', function(root){
+      root.onclick = function(e){
+        if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
+        if(e.target.closest("[data-salir]")) salir();
+      };
+    });
+});
+
+/* ================= cola de envío =================
+   Sin internet, la visita se guarda en el aparato y se manda sola después.
+   Cada visita lleva su id desde aquí, así un reintento nunca la duplica. */
+function uuid(){
+  if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c){
+    var r = Math.random()*16|0; return (c === "x" ? r : (r&3|8)).toString(16); });
+}
+async function envia(item){
+  var r = await S.sb.rpc("caja_registrar", item);
+  if(r.error) throw r.error;
+}
+var vaciando = false;
+async function vaciaCola(){
+  if(vaciando || !S.sb || !S.cola.length) return;
+  vaciando = true;
+  var quedan = [];
+  for(var i = 0; i < S.cola.length; i++){
+    try{ await envia(S.cola[i]); }catch(e){ quedan.push(S.cola[i]); }
+  }
+  var enviados = S.cola.length - quedan.length;
+  S.cola = quedan; C.guardaJSON(K_COLA, S.cola);
+  vaciando = false;
+  if(enviados > 0){ toast(enviados + (enviados === 1 ? " visita enviada" : " visitas enviadas")); carga(); }
+  else pintaEstado();
+}
+
+/* ================= navegación ================= */
+var ICONOS = {
+  registrar:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+  hoy:'<rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>'
+};
+function pintaNav(){
+  el("nav").innerHTML = [["registrar","Registrar"],["hoy","Lo del día"]].map(function(t){
+    return '<button data-tab="'+t[0]+'"><svg viewBox="0 0 24 24">'+ICONOS[t[0]]+'</svg>'+t[1]+'</button>';
+  }).join("");
+  el("nav").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-tab]"); if(!b) return;
+    leeCampos(); window.scrollTo(0,0); muestra(b.dataset.tab);
+    if(S.vista === "hoy") carga();
+  });
+}
+
+/* ================= render ================= */
+function render(){
+  pintaEstado(false);
+  Array.prototype.forEach.call(document.querySelectorAll("#nav button"), function(b){
+    b.setAttribute("aria-current", b.dataset.tab === S.vista ? "true" : "false");
+  });
+  if(S.vista === "registrar") renderRegistrar(); else renderHoy();
+}
+function pintaEstado(conBloque){
+  el("estadoCon").className = "estado-con" + (S.error ? " off" : (S.listo ? " on" : ""));
+  el("quienTxt").textContent = S.sesion ? S.sesion.nombre : "";
+  if(conBloque !== false){
+    var html = bloqueEstado();
+    Array.prototype.forEach.call(document.querySelectorAll(".bloque-estado"), function(b){ b.innerHTML = html; });
+  }
+}
+function bloqueEstado(){
+  var h = "";
+  if(S.error === "sin-configurar")
+    h += '<div class="aviso gr"><span class="ic">⚙</span><div><b>Falta conectar la base de datos</b>Revisa <b>config.js</b>.</div></div>';
+  else if(S.error === "sin-tabla")
+    h += '<div class="aviso gr"><span class="ic">⚙</span><div><b>Faltan las tablas de clientes</b>Avisa al encargado.</div></div>';
+  else if(S.error === "sin-conexion")
+    h += '<div class="aviso gr"><span class="ic">⚠</span><div><b>Sin conexión</b>'+
+         'Sigue registrando: se guarda en este aparato y se envía solo cuando vuelva el internet.</div></div>';
+  else if(S.error === "lento")
+    h += '<div class="aviso al"><span class="ic">⏳</span><div><b>La conexión está fallando</b>Lo que registres no se pierde.</div></div>';
+  if(S.cola.length)
+    h += '<div class="pendientes"><span>📤</span><span style="flex:1">'+S.cola.length+
+         (S.cola.length===1?' visita por enviar':' visitas por enviar')+'</span>'+
+         '<button class="btn" data-act="reenviar">Reintentar</button></div>';
+  return h;
+}
+
+/* ---------- registrar ---------- */
+function renderRegistrar(){
+  var h = ['<div class="bloque-estado">'+bloqueEstado()+'</div>'];
+
+  h.push('<div class="paso"><span class="eyebrow"><b>1</b> · Al cobrar</span>'+
+    '<div class="guion">“¿Es tu primera vez con nosotros?”</div>'+
+    '<div class="grande">'+
+      '<button class="nuevo" data-primera="si" aria-pressed="'+(F.primera===true)+'">Sí, primera vez<small>Cliente nuevo</small></button>'+
+      '<button class="regresa" data-primera="no" aria-pressed="'+(F.primera===false)+'">Ya había venido<small>Cliente que regresa</small></button>'+
+    '</div>'+
+    (F.intento && F.primera === null ? '<span class="err">Elige una de las dos opciones.</span>' : '')+
+    '</div>');
+
+  if(F.primera === true){
+    h.push('<div class="paso"><span class="eyebrow"><b>2</b> · Solo si es nuevo</span>'+
+      '<div class="guion">“¿Y cómo nos conociste?”</div>'+
+      '<div class="chips">'+CANALES.map(function(c){
+        return '<button class="chip" data-canal="'+esc(c)+'" aria-pressed="'+(F.canal===c)+'">'+esc(c)+'</button>'; }).join("")+'</div>'+
+      (F.intento && !F.canal ? '<span class="err">Falta cómo nos conoció. Si no sabe, elige “Otro”.</span>' : '')+
+      '</div>');
+  }
+
+  var abierto = F.nombre || F.whatsapp ? " open" : "";
+  h.push('<details class="contacto"'+abierto+'><summary>Guardar su WhatsApp (opcional)</summary>'+
+    '<div class="guion" style="margin-top:8px">“¿Te gustaría que te avisemos por WhatsApp de promociones y platillos nuevos?”</div>'+
+    '<div class="campo"><label>Nombre del cliente</label><input id="nombreIn" class="txt-in" autocomplete="off" maxlength="80" value="'+esc(F.nombre)+'" placeholder="Cómo se llama"></div>'+
+    '<div class="campo"><label>WhatsApp (10 dígitos)</label><input id="telIn" class="txt-in" type="tel" inputmode="numeric" maxlength="20" autocomplete="off" value="'+esc(F.whatsapp)+'" placeholder="492 000 0000"></div>'+
+    '<label class="check"><input type="checkbox" id="aceptaIn"'+(F.acepta?" checked":"")+'>'+
+      '<span>El cliente <b>dijo que sí</b> a recibir mensajes. Sin esta casilla el teléfono no se guarda.</span></label>'+
+    '<div id="errContacto"></div></details>');
+
+  h.push('<div class="fijo-abajo"><button class="btn prim" data-guardar="1">Guardar visita</button></div>');
+  el("v-registrar").innerHTML = h.join("");
+  enlaza();
+}
+
+function leeCampos(){
+  var n = el("nombreIn"); if(n) F.nombre = n.value;
+  var t = el("telIn"); if(t) F.whatsapp = t.value;
+  var a = el("aceptaIn"); if(a) F.acepta = a.checked;
+}
+
+function enlaza(){
+  ["v-registrar","v-hoy"].forEach(function(id){
+    el(id).onclick = function(e){
+      var b;
+      if((b = e.target.closest("[data-primera]"))){
+        leeCampos(); F.primera = b.dataset.primera === "si"; if(!F.primera) F.canal = ""; renderRegistrar(); return;
+      }
+      if((b = e.target.closest("[data-canal]")))  { leeCampos(); F.canal = b.dataset.canal; renderRegistrar(); return; }
+      if((b = e.target.closest("[data-guardar]"))){ leeCampos(); guarda(); return; }
+      if((b = e.target.closest("[data-del]")))    { confirmaBorrar(b.dataset.del); return; }
+      if((b = e.target.closest("[data-act]"))){
+        if(b.dataset.act === "reenviar"){ toast("Enviando…"); vaciaCola(); }
+        if(b.dataset.act === "ir-registrar"){ window.scrollTo(0,0); muestra("registrar"); }
+      }
+    };
+  });
+}
+
+async function guarda(){
+  F.intento = true;
+  if(F.primera === null || (F.primera === true && !F.canal)){
+    renderRegistrar(); window.scrollTo(0,0); toast("Falta un dato"); return;
+  }
+  var tel = soloDigitos(F.whatsapp);
+  var quiereContacto = tel.length > 0 || F.nombre.trim().length > 0;
+  if(quiereContacto){
+    var msg = "";
+    if(tel.length !== 10) msg = "El WhatsApp debe tener 10 dígitos.";
+    else if(!F.acepta) msg = "Marca la casilla solo si el cliente aceptó. Si no aceptó, borra su teléfono.";
+    if(msg){
+      renderRegistrar();
+      var ec = el("errContacto"); if(ec) ec.innerHTML = '<p class="err" style="margin-top:8px">'+esc(msg)+'</p>';
+      toast(msg); return;
+    }
+  }
+  var item = {
+    p_tel: S.sesion.tel, p_nombre: S.sesion.clave, p_id: uuid(), p_fecha: C.hoyISO(),
+    p_primera: F.primera, p_canal: F.primera ? F.canal : null,
+    p_cliente_nombre: quiereContacto ? (F.nombre.trim() || null) : null,
+    p_cliente_whatsapp: quiereContacto ? tel : null,
+    p_sucursal: CFG.SUCURSAL || "matriz"
+  };
+  var btn = document.querySelector("[data-guardar]");
+  if(btn){ btn.disabled = true; btn.textContent = "Guardando…"; }
+  var etiqueta = F.primera ? "Cliente nuevo · " + F.canal : "Cliente que regresa";
+  try{
+    if(!S.sb) throw new Error("sin conexión");
+    await envia(item);
+    toast("✓ " + etiqueta);
+    S.visitas.unshift({ id:item.p_id, fecha:item.p_fecha, primera_vez:item.p_primera, canal:item.p_canal,
+                        usuario:S.sesion.nombre, creado_en:new Date().toISOString() });
+    carga();
+  }catch(e){
+    if(/credenciales/.test((e && e.message) || "")){
+      toast("Tu usuario ya no está activo. Avisa al encargado.");
+      if(btn){ btn.disabled = false; btn.textContent = "Guardar visita"; }
+      return;
+    }
+    S.cola.push(item); C.guardaJSON(K_COLA, S.cola);
+    toast("Guardado en el aparato. Se enviará al volver el internet.");
+  }
+  F = formVacio();
+  window.scrollTo(0,0);
+  renderRegistrar();
+}
+
+/* ---------- lo del día ---------- */
+function visitasDe(fecha){
+  var cola = S.cola.filter(function(it){ return it.p_fecha === fecha; }).map(function(it){
+    return { id:it.p_id, fecha:it.p_fecha, primera_vez:it.p_primera, canal:it.p_canal, usuario:S.sesion ? S.sesion.nombre : "", _pendiente:true };
+  });
+  var ids = {}; cola.forEach(function(v){ ids[v.id] = 1; });
+  return cola.concat(S.visitas.filter(function(v){ return String(v.fecha).slice(0,10) === fecha && !ids[v.id]; }));
+}
+function hora(iso){ if(!iso) return ""; var d = new Date(iso); return C.p2(d.getHours()) + ":" + C.p2(d.getMinutes()); }
+
+function renderHoy(){
+  var h = ['<div class="bloque-estado">'+bloqueEstado()+'</div>'];
+  var hoy = C.hoyISO(), lista = visitasDe(hoy);
+  var nuevos = lista.filter(function(v){ return v.primera_vez === true; });
+  var mias = lista.filter(function(v){ return S.sesion && v.usuario === S.sesion.nombre; }).length;
+  var pct = lista.length ? Math.round(nuevos.length / lista.length * 100) : 0;
+
+  h.push('<div class="tiles">'+
+    '<div class="tile hero" style="border-left-color:var(--ok)"><span class="k">Clientes nuevos hoy</span><span class="v" style="color:var(--ok)">'+nuevos.length+'</span>'+
+      '<span class="v2">de '+lista.length+' visita'+(lista.length===1?"":"s")+' registrada'+(lista.length===1?"":"s")+' ('+pct+'%)</span></div>'+
+    '<div class="tile"><span class="k">Registradas por ti</span><span class="v">'+mias+'</span></div>'+
+    '</div>');
+
+  if(nuevos.length){
+    var m = {}; nuevos.forEach(function(v){ var k = v.canal || "Sin dato"; m[k] = (m[k]||0) + 1; });
+    var filas = Object.keys(m).sort(function(a,b){ return m[b]-m[a]; }), max = m[filas[0]];
+    h.push('<div class="card"><div class="card-tit"><h2>¿Cómo nos conocieron hoy?</h2></div><div class="barras">'+
+      filas.map(function(k){
+        return '<div class="fila"><span class="et">'+esc(k)+'</span><div class="pista"><div class="barra" style="width:'+
+          Math.max(4, m[k]/max*100).toFixed(1)+'%;background:var(--ok)"></div></div><span class="val">'+m[k]+'</span></div>';
+      }).join("")+'</div></div>');
+  }
+
+  if(!lista.length){
+    h.push('<div class="vacio"><span class="ic">🧾</span><b>Sin visitas registradas hoy</b>'+
+      'Haz la pregunta en cada cobro: así sabemos qué publicidad sí trae gente.'+
+      '<div style="margin-top:12px"><button class="btn xs sec" data-act="ir-registrar">Registrar ahora</button></div></div>');
+  } else {
+    h.push('<div class="card"><div class="card-tit"><h2>'+esc(C.fmtFechaLarga(hoy))+'</h2><span class="sub">más reciente arriba</span></div><div class="lista">'+
+      lista.map(function(v){
+        var nuevo = v.primera_vez === true;
+        var propia = S.sesion && v.usuario === S.sesion.nombre;
+        var reciente = v.creado_en && (Date.now() - new Date(v.creado_en).getTime()) < 2*3600*1000;
+        var meta = [hora(v.creado_en), v.usuario, v._pendiente ? "por enviar" : null].filter(Boolean).join(" · ");
+        return '<div class="item '+(nuevo?"nv":"")+'"><div class="cuerpo">'+
+          '<div class="t">'+(nuevo ? "Nuevo · " + esc(v.canal||"") : "Regresa")+'</div>'+
+          '<div class="meta">'+esc(meta)+'</div></div>'+
+          (propia && reciente && !v._pendiente ? '<button class="borrar" data-del="'+esc(v.id)+'" aria-label="Eliminar visita">🗑</button>' : '')+
+          '</div>';
+      }).join("")+'</div>'+
+      '<p class="nota" style="margin-top:12px">Si te equivocaste, borra tu registro dentro de las 2 horas siguientes y vuelve a capturarlo.</p></div>');
+  }
+  el("v-hoy").innerHTML = h.join("");
+  enlaza();
+}
+
+function confirmaBorrar(id){
+  var v = null; S.visitas.forEach(function(x){ if(String(x.id) === String(id)) v = x; });
+  if(!v) return;
+  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true">'+
+    '<div class="sheet-head"><h2>¿Eliminar esta visita?</h2></div>'+
+    '<p class="nota">'+(v.primera_vez ? "Nuevo · " + esc(v.canal||"") : "Regresa")+' · '+esc(hora(v.creado_en))+
+    '<br>También se borra el WhatsApp si se guardó. No se puede deshacer.</p>'+
+    '<button class="btn merma" data-si="1">Sí, eliminar</button>'+
+    '<button class="btn sec" data-cerrar="1">Cancelar</button></div></div>', function(root){
+      root.onclick = async function(e){
+        if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
+        if(e.target.closest("[data-si]")){
+          try{
+            var res = await S.sb.rpc("caja_borrar", { p_tel:S.sesion.tel, p_nombre:S.sesion.clave, p_id:v.id });
+            if(res.error) throw res.error;
+            if(!res.data) throw new Error("fuera de tiempo");
+            S.visitas = S.visitas.filter(function(x){ return x.id !== v.id; });
+            C.cierraModal(); toast("Visita eliminada"); carga();
+          }catch(err){ C.cierraModal(); toast("Ya pasaron las 2 horas: pídele al encargado que la corrija."); }
+        }
+      };
+    });
+}
+
+arranca();
+})();
+</script>
+</body>
+</html>

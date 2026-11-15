@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="estilos.css">
+<style>.guion{font-size:14px;color:var(--tinta-2);background:var(--superficie-2);border-radius:10px;padding:9px 12px;border-left:3px solid var(--amarillo)}</style>
 </head>
 <body>
 
@@ -22,6 +23,7 @@
 <main>
   <section class="vista" id="v-acceso"></section>
   <section class="vista" id="v-panel" hidden></section>
+  <section class="vista" id="v-clientes" hidden></section>
   <section class="vista" id="v-ajustes" hidden></section>
 </main>
 
@@ -42,7 +44,8 @@ var S = {
   sb:null, sesion:null, listo:false, error:null,
   catalogo:[], personal:[], regs:[], costos:{}, meta:3,
   vista:"panel", rango:"7d", unidad:"kg",
-  orden:{col:"merma", dir:-1}
+  orden:{col:"merma", dir:-1},
+  visitas:[], contactos:[], empleadas:[], errorC:null, rangoC:"semana"
 };
 
 /* ================= arranque ================= */
@@ -64,6 +67,7 @@ function muestra(v){
   S.vista = v;
   el("v-acceso").hidden = v !== "acceso";
   el("v-panel").hidden = v !== "panel";
+  el("v-clientes").hidden = v !== "clientes";
   el("v-ajustes").hidden = v !== "ajustes";
   el("barra").hidden = (v === "acceso");
   el("btnSalir").hidden = (v === "acceso");
@@ -72,6 +76,7 @@ function muestra(v){
   });
   if(v === "acceso") renderAcceso();
   if(v === "panel") renderPanel();
+  if(v === "clientes") renderClientes();
   if(v === "ajustes") renderAjustes();
 }
 
@@ -95,6 +100,7 @@ async function carga(){
     if(r5 && r5.data && r5.data.valor != null) S.meta = +r5.data.valor;
     S.listo = true; S.error = null;
   }catch(e){ S.error = "error"; }
+  await cargaClientes();
   muestra(S.vista === "acceso" ? "panel" : S.vista);
 }
 
@@ -142,10 +148,11 @@ el("btnSalir").addEventListener("click", async function(){
 /* ================= navegación ================= */
 var ICONOS = {
   panel:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  clientes:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.3c1.9.8 3 2.9 3 5.7"/>',
   ajustes:'<circle cx="12" cy="12" r="3.2"/><path d="M19.4 14.5a1.6 1.6 0 0 0 .32 1.77l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-2.72 1.14V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.1 19.4l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.6 1.6 0 0 0-1.14-2.72H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 7.1l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.6 1.6 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.72 1.14l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.6 1.6 0 0 0 20.9 10H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>'
 };
 function pintaNav(){
-  el("nav").innerHTML = [["panel","Panel"],["ajustes","Ajustes"]].map(function(t){
+  el("nav").innerHTML = [["panel","Cocina"],["clientes","Clientes"],["ajustes","Ajustes"]].map(function(t){
     return '<button data-tab="'+t[0]+'"><svg viewBox="0 0 24 24">'+ICONOS[t[0]]+'</svg>'+t[1]+'</button>';
   }).join("");
   el("nav").addEventListener("click", function(e){
@@ -414,10 +421,271 @@ function tabla(resumen){
     'Sirve para comparar productos entre sí, no es un inventario.</p></div>';
 }
 
+/* ================= clientes ================= */
+var PLAN_INICIO = CFG.PLAN_INICIO || "2026-11-10";   // día en que arrancó la Fase 1 del plan; las semanas se cuentan desde ahí (S1 = 10-16 nov)
+
+async function cargaClientes(){
+  try{
+    var r1 = await S.sb.from("visitas_clientes")
+      .select("id,fecha,primera_vez,canal,usuario,creado_en")
+      .eq("sucursal", CFG.SUCURSAL).order("creado_en", {ascending:false}).limit(20000);
+    if(r1.error) throw r1.error;
+    var r2 = await S.sb.from("clientes_contacto")
+      .select("id,visita_id,nombre,whatsapp,acepta_promos,creado_en")
+      .eq("sucursal", CFG.SUCURSAL).order("creado_en", {ascending:false}).limit(20000);
+    if(r2.error) throw r2.error;
+    var r3 = await S.sb.from("empleados_caja").select("telefono,nombre,activo,creado_en").order("nombre");
+    if(r3.error) throw r3.error;
+    S.visitas = r1.data || []; S.contactos = r2.data || []; S.empleadas = r3.data || []; S.errorC = null;
+  }catch(e){
+    S.errorC = /visitas_clientes|clientes_contacto|does not exist|schema cache/i.test((e && e.message) || "") ? "sin-tabla" : "error";
+  }
+}
+
+function lunesDe(iso){   // inicio de la semana del plan que contiene esa fecha
+  var dias = Math.round((C.dLocal(iso) - C.dLocal(PLAN_INICIO)) / 864e5);
+  return C.sumaDias(iso, -(((dias % 7) + 7) % 7));
+}
+function rangoC(){
+  var h = C.hoyISO(), d = C.dLocal(h), l = lunesDe(h);
+  if(S.rangoC === "semana")       return [l, C.sumaDias(l, 6)];
+  if(S.rangoC === "semanapasada") return [C.sumaDias(l, -7), C.sumaDias(l, -1)];
+  if(S.rangoC === "30d")          return [C.sumaDias(h, -29), h];
+  if(S.rangoC === "mes")          return [C.isoDe(new Date(d.getFullYear(), d.getMonth(), 1)), C.isoDe(new Date(d.getFullYear(), d.getMonth()+1, 0))];
+  return [l, C.sumaDias(l, 6)];
+}
+function rangoPrevio(r){
+  var n = Math.round((C.dLocal(r[1]) - C.dLocal(r[0])) / 864e5) + 1;
+  return [C.sumaDias(r[0], -n), C.sumaDias(r[0], -1)];
+}
+function visitasEn(r){
+  return S.visitas.filter(function(v){ var f = String(v.fecha).slice(0,10); return f >= r[0] && f <= r[1]; });
+}
+function etiquetaSemana(lunes){
+  var dom = C.sumaDias(lunes, 6), a = C.dLocal(lunes), b = C.dLocal(dom);
+  var n = Math.round((C.dLocal(lunes) - C.dLocal(PLAN_INICIO)) / (7*864e5)) + 1;
+  var txt = a.getMonth() === b.getMonth()
+    ? a.getDate() + "-" + b.getDate() + " " + C.MESES[b.getMonth()]
+    : a.getDate() + " " + C.MESES[a.getMonth()] + "-" + b.getDate() + " " + C.MESES[b.getMonth()];
+  return (n >= 1 ? "S" + n + " " : "") + txt;
+}
+function cuenta(lista, fn){
+  var m = {}; lista.forEach(function(v){ var k = fn(v); if(k) m[k] = (m[k]||0) + 1; });
+  return Object.keys(m).map(function(k){ return {k:k, v:m[k]}; }).sort(function(a,b){ return b.v - a.v; });
+}
+function barrasN(filas, color, total){
+  var max = 0; filas.forEach(function(f){ if(f.v > max) max = f.v; });
+  if(max <= 0) return '<p class="nota">Sin datos en el periodo.</p>';
+  return '<div class="barras">'+filas.map(function(f){
+    return '<div class="fila"><span class="et">'+esc(f.k)+'</span>'+
+      '<div class="pista"><div class="barra" style="width:'+Math.max(3, f.v/max*100).toFixed(1)+'%;background:'+color+'"></div></div>'+
+      '<span class="val">'+f.v+(total ? ' · '+Math.round(f.v/total*100)+'%' : '')+'</span></div>';
+  }).join("")+'</div>';
+}
+function flecha(act, prev){
+  if(!prev) return act ? "Sin dato del periodo anterior" : "";
+  var d = (act - prev) / prev * 100;
+  return (d >= 0 ? "▲ +" : "▼ ") + num(d, 0) + "% vs periodo anterior (" + prev + ")";
+}
+
+function renderClientes(){
+  var h = [];
+  h.push('<div class="chips">'+
+    [["semana","Esta semana"],["semanapasada","Semana pasada"],["30d","30 días"],["mes","Este mes"]].map(function(r){
+      return '<button class="chip mini" data-rangoc="'+r[0]+'" aria-pressed="'+(S.rangoC===r[0])+'">'+r[1]+'</button>';
+    }).join("")+'</div>');
+
+  if(S.errorC === "sin-tabla"){
+    h.push('<div class="aviso gr"><span class="ic">⚙</span><div><b>Falta crear las tablas de clientes</b>'+
+      'Corre el archivo <b>clientes.sql</b> en Supabase → SQL Editor → Run, y recarga esta página.</div></div>');
+    el("v-clientes").innerHTML = h.join(""); enlazaClientes(); return;
+  }
+  if(S.errorC === "error")
+    h.push('<div class="aviso al"><span class="ic">⚠</span><div><b>No se pudieron leer los clientes</b>Recarga la página.</div></div>');
+
+  var r = rangoC(), lista = visitasEn(r), prev = visitasEn(rangoPrevio(r));
+  var nuevos = lista.filter(function(v){ return v.primera_vez === true; });
+  var nuevosPrev = prev.filter(function(v){ return v.primera_vez === true; }).length;
+  var regresan = lista.filter(function(v){ return v.primera_vez === false; });
+
+  h.push('<p class="nota">'+esc(C.fmtFechaLarga(r[0]))+' al '+esc(C.fmtFechaLarga(r[1]))+'</p>');
+
+  if(!lista.length){
+    h.push('<div class="vacio"><span class="ic">🧾</span><b>Sin visitas registradas en este periodo</b>'+
+      'Los indicadores aparecen en cuanto la caja empiece a hacer la pregunta.</div>');
+    h.push(cardContactos());
+    el("v-clientes").innerHTML = h.join(""); enlazaClientes(); return;
+  }
+
+  // Días con caja abierta sin ninguna visita registrada
+  var hasta = r[1] < C.hoyISO() ? r[1] : C.sumaDias(C.hoyISO(), -1);
+  var faltan = hasta >= r[0] ? C.diasSinRegistro(lista, r[0], hasta) : [];
+  if(faltan.length)
+    h.push('<div class="aviso '+(faltan.length>1?"gr":"al")+'"><span class="ic">📅</span><div><b>'+faltan.length+
+      ' día'+(faltan.length===1?"":"s")+' sin visitas registradas</b>'+esc(faltan.slice(-6).map(C.fmtFecha).join(", "))+
+      '. Ese día tu métrica principal vale cero aunque haya venido gente.</div></div>');
+
+  var contactosEn = S.contactos.filter(function(c){
+    var f = C.isoDe(new Date(c.creado_en)); return f >= r[0] && f <= r[1]; });
+
+  h.push('<div class="tiles">'+
+    '<div class="tile hero" style="border-left-color:var(--ok)"><span class="k">Clientes nuevos</span>'+
+      '<span class="v" style="color:var(--ok)">'+nuevos.length+'</span><span class="v2">'+esc(flecha(nuevos.length, nuevosPrev))+'</span></div>'+
+    tile("Visitas registradas", String(lista.length), Math.round(nuevos.length/lista.length*100)+"% fueron nuevos", "")+
+    tile("Regresaron", String(regresan.length), "ya nos conocían", "var(--prod)")+
+    tile("WhatsApp nuevos", String(contactosEn.length), "con permiso", "")+
+    '</div>');
+
+  // Número listo para el tablero semanal de Notion
+  if(S.rangoC === "semana" || S.rangoC === "semanapasada"){
+    var etq = etiquetaSemana(r[0]);
+    var txt = etq + " · Clientes nuevos: " + nuevos.length + " · Visitas registradas: " + lista.length;
+    h.push('<div class="card"><div class="card-tit"><h2>Para tu tablero</h2><span class="sub">'+esc(etq)+'</span></div>'+
+      '<p class="nota" style="margin:-4px 0 10px">Pasa este número a <b>Clientes nuevos</b> en el Tablero semanal de marketing de Notion.</p>'+
+      '<div class="guion" style="font-size:15px;color:var(--tinta)">'+esc(txt)+'</div>'+
+      '<button class="btn sec xs" data-copiar="'+esc(txt)+'" style="margin-top:10px">Copiar</button></div>');
+  }
+
+  var canales = cuenta(nuevos, function(v){ return v.canal || "Sin dato"; });
+  var top = canales[0];
+  h.push('<div class="card"><div class="card-tit"><h2>¿Cómo nos conocieron?</h2><span class="sub">solo clientes nuevos</span></div>'+
+    (top ? '<p class="nota" style="margin:-4px 0 12px"><b style="color:var(--tinta)">'+esc(top.k)+'</b> trajo '+
+      Math.round(top.v/nuevos.length*100)+'% de los clientes nuevos del periodo.</p>' : '')+
+    barrasN(canales, "var(--ok)", nuevos.length)+
+    '<p class="nota" style="margin-top:12px">Compáralo con tu gasto: el canal que más alcance tiene no siempre es el que más gente trae.</p></div>');
+
+  var dias = [], cur = r[0], g = 0;
+  while(cur <= r[1] && cur <= C.hoyISO() && g++ < 40){ dias.push(cur); cur = C.sumaDias(cur, 1); }
+  var porDia = {}; nuevos.forEach(function(v){ var f = String(v.fecha).slice(0,10); porDia[f] = (porDia[f]||0) + 1; });
+  h.push('<div class="card"><div class="card-tit"><h2>Nuevos por día</h2></div>'+
+    barrasN(dias.map(function(d){ return {k:C.fmtFechaLarga(d), v:porDia[d]||0}; }), "var(--ok)")+'</div>');
+
+  var horas = cuenta(nuevos, function(v){ return v.creado_en ? C.p2(new Date(v.creado_en).getHours()) + ":00" : null; })
+    .sort(function(a,b){ return a.k < b.k ? -1 : 1; });
+  h.push('<div class="card"><div class="card-tit"><h2>A qué hora llegan los nuevos</h2></div>'+
+    barrasN(horas, "var(--ok)")+'<p class="nota" style="margin-top:12px">Publica una o dos horas antes del pico, no a la hora del pico.</p></div>');
+
+  h.push('<div class="card"><div class="card-tit"><h2>Quién hace la pregunta</h2><span class="sub">visitas registradas</span></div>'+
+    barrasN(cuenta(lista, function(v){ return v.usuario || "Sin nombre"; }), "var(--tinta-3)")+
+    '<p class="nota" style="margin-top:12px">Si alguien registra muy poco comparado con los tickets de su turno, no está preguntando. '+
+    'Corrígelo con él, no con el dato.</p></div>');
+
+  h.push(cardContactos());
+  el("v-clientes").innerHTML = h.join("");
+  enlazaClientes();
+}
+
+function clientesUnicos(){
+  var m = {};
+  S.contactos.slice().sort(function(a,b){ return a.creado_en < b.creado_en ? -1 : 1; }).forEach(function(c){
+    var o = m[c.whatsapp] || (m[c.whatsapp] = { whatsapp:c.whatsapp, nombre:"", visitas:0, primera:c.creado_en, ultima:c.creado_en });
+    o.visitas++; o.ultima = c.creado_en; if(c.nombre) o.nombre = c.nombre;
+  });
+  return Object.keys(m).map(function(k){ return m[k]; }).sort(function(a,b){ return a.ultima < b.ultima ? 1 : -1; });
+}
+function cardContactos(){
+  var u = clientesUnicos();
+  return '<div class="card"><div class="card-tit"><h2>Clientes con WhatsApp</h2><span class="sub">'+u.length+' con permiso</span></div>'+
+    '<p class="nota" style="margin:-4px 0 12px">Solo tú ves esta lista. Escríbeles con mensajes que valgan la pena: '+
+    'un platillo nuevo, una fecha especial. Si alguien pide que no le escribas, bórralo.</p>'+
+    (u.length ? '<div class="tabla-wrap"><table><thead><tr><th>Nombre</th><th>WhatsApp</th><th>Visitas</th><th>Última</th></tr></thead><tbody>'+
+      u.slice(0, 200).map(function(c){
+        return '<tr><td>'+esc(c.nombre || "—")+'</td>'+
+          '<td><a href="https://wa.me/52'+esc(c.whatsapp)+'" target="_blank" rel="noopener">'+esc(c.whatsapp)+'</a></td>'+
+          '<td class="num">'+c.visitas+'</td><td class="num">'+esc(C.fmtFecha(C.isoDe(new Date(c.ultima))))+'</td></tr>';
+      }).join("")+'</tbody></table></div>' : '<p class="nota">Todavía no hay contactos guardados.</p>')+
+    '<div class="row" style="margin-top:12px"><button class="btn sec xs" data-csvc="visitas">Descargar visitas (CSV)</button>'+
+    '<button class="btn sec xs" data-csvc="contactos">Descargar contactos (CSV)</button></div></div>';
+}
+
+function enlazaClientes(){
+  el("v-clientes").onclick = function(e){
+    var b;
+    if((b = e.target.closest("[data-rangoc]"))){ S.rangoC = b.dataset.rangoc; renderClientes(); return; }
+    if((b = e.target.closest("[data-copiar]"))){
+      var t = b.dataset.copiar;
+      try{ navigator.clipboard.writeText(t).then(function(){ toast("Copiado"); }, function(){ toast(t); }); }catch(err){ toast(t); }
+      return;
+    }
+    if((b = e.target.closest("[data-csvc]"))) exportaClientesCSV(b.dataset.csvc);
+  };
+}
+
+function descargaCSV(filas, nombre){
+  var csv = "﻿" + filas.map(function(f){
+    return f.map(function(c){
+      var s = String(c == null ? "" : c);
+      return /[",;\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s;
+    }).join(",");
+  }).join("\r\n");
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  a.download = nombre;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+  toast("Archivo descargado");
+}
+function exportaClientesCSV(cual){
+  if(cual === "contactos"){
+    var f = [["Nombre","WhatsApp","Visitas con teléfono","Primera","Última"]];
+    clientesUnicos().forEach(function(c){
+      f.push([c.nombre, c.whatsapp, c.visitas, C.isoDe(new Date(c.primera)), C.isoDe(new Date(c.ultima))]); });
+    return descargaCSV(f, "clientes-whatsapp-los-chitos-" + C.hoyISO() + ".csv");
+  }
+  var f2 = [["Fecha","Hora","Primera vez","Canal","Registró","Sucursal"]];
+  S.visitas.slice().sort(function(a,b){ return a.creado_en < b.creado_en ? -1 : 1; }).forEach(function(v){
+    var d = v.creado_en ? new Date(v.creado_en) : null;
+    f2.push([String(v.fecha).slice(0,10), d ? C.p2(d.getHours())+":"+C.p2(d.getMinutes()) : "",
+      v.primera_vez === true ? "Sí" : (v.primera_vez === false ? "No" : ""), v.canal||"",
+      v.usuario||"", CFG.SUCURSAL]);
+  });
+  descargaCSV(f2, "visitas-clientes-los-chitos-" + C.hoyISO() + ".csv");
+}
+
+
+/* ---------- empleadas de caja ---------- */
+function cardEmpleadas(){
+  if(S.errorC === "sin-tabla") return "";
+  var inp = 'style="flex:1;min-width:140px;padding:10px 12px;border:1px solid var(--borde-fuerte);border-radius:10px;background:var(--superficie)"';
+  return '<div class="card"><div class="card-tit"><h2>Empleadas de caja</h2><span class="sub">'+
+    S.empleadas.filter(function(e){ return e.activo; }).length+' activas</span></div>'+
+    '<p class="nota" style="margin:-4px 0 12px">Entran a la caja con <b>usuario = su teléfono</b> y <b>contraseña = su nombre</b>, '+
+    'tal como lo escribas aquí (no importan mayúsculas ni acentos). Cuando alguien deje de trabajar, desactívala.</p>'+
+    '<div class="row"><input id="empTel" type="tel" inputmode="numeric" maxlength="20" placeholder="Teléfono (10 dígitos)" '+inp+'>'+
+    '<input id="empNom" placeholder="Nombre" maxlength="60" '+inp+'>'+
+    '<button class="btn xs sec" data-add-emp="1">Dar de alta</button></div>'+
+    '<div style="margin-top:10px">'+(S.empleadas.length ? S.empleadas.map(function(e){
+      return '<div class="fila-cfg"><div class="cuerpo"><div style="font-weight:600'+(e.activo?'':';opacity:.5')+'">'+esc(e.nombre)+
+        (e.activo?'':' <span class="nota">(inactiva)</span>')+'</div><div class="nota">Usuario: '+esc(e.telefono)+'</div></div>'+
+        '<button class="btn xs sec" data-emp-activo="'+esc(e.telefono)+'" data-valor="'+(e.activo?"0":"1")+'">'+
+        (e.activo?"Desactivar":"Activar")+'</button></div>';
+    }).join("") : '<p class="nota">Todavía no hay empleadas dadas de alta. Sin esto nadie puede entrar a la caja.</p>')+'</div></div>';
+}
+async function altaEmpleada(){
+  var tel = String(el("empTel").value||"").replace(/\D/g,""), nom = (el("empNom").value||"").trim().replace(/\s+/g," ");
+  if(tel.length === 12 && tel.indexOf("52") === 0) tel = tel.slice(2);
+  if(tel.length !== 10){ toast("El teléfono debe tener 10 dígitos"); return; }
+  if(nom.length < 2){ toast("Escribe el nombre"); return; }
+  try{
+    var r = await S.sb.from("empleados_caja").upsert({ telefono:tel, nombre:nom, activo:true }, { onConflict:"telefono" });
+    if(r.error) throw r.error;
+    toast("Alta: " + nom + " · usuario " + tel); await cargaClientes(); renderAjustes();
+  }catch(e){ toast("No se pudo dar de alta"); }
+}
+async function cambiaEmpleada(tel, activo){
+  try{
+    var r = await S.sb.from("empleados_caja").update({ activo:activo }).eq("telefono", tel);
+    if(r.error) throw r.error;
+    toast(activo ? "Activada" : "Desactivada: ya no puede entrar a la caja"); await cargaClientes(); renderAjustes();
+  }catch(e){ toast("No se pudo cambiar"); }
+}
+
 /* ================= ajustes ================= */
 function renderAjustes(){
   var sinCosto = S.catalogo.filter(function(p){ return S.costos[p.id] == null; }).length;
   var h = [];
+
+  h.push(cardEmpleadas());
 
   h.push('<div class="card"><div class="card-tit"><h2>Costos</h2><span class="sub">'+
     (S.catalogo.length - sinCosto)+' de '+S.catalogo.length+'</span></div>'+
@@ -436,7 +704,7 @@ function renderAjustes(){
     }).join("")+'</div>'+
     '<button class="btn" id="guardaCostos" style="margin-top:14px">Guardar costos</button></div>');
 
-  h.push('<div class="card"><div class="card-tit"><h2>Personal</h2><span class="sub">'+S.personal.length+'</span></div>'+
+  h.push('<div class="card"><div class="card-tit"><h2>Personal de cocina</h2><span class="sub">'+S.personal.length+'</span></div>'+
     '<p class="nota" style="margin:-4px 0 12px">Quienes estén aquí salen como botón en la pantalla de captura.</p>'+
     '<div class="row"><input id="nuevoPersonal" placeholder="Nombre" style="flex:1;min-width:140px;padding:10px 12px;'+
     'border:1px solid var(--borde-fuerte);border-radius:10px;background:var(--superficie)">'+
@@ -484,6 +752,8 @@ function enlazaAjustes(){
       }catch(err){ toast("No se pudo quitar"); }
       return;
     }
+    if((b = e.target.closest("[data-add-emp]"))) return altaEmpleada();
+    if((b = e.target.closest("[data-emp-activo]"))) return cambiaEmpleada(b.dataset.empActivo, b.dataset.valor === "1");
     if(e.target.closest("[data-meta]")){
       var m = parseFloat(el("metaIn").value);
       if(isNaN(m) || m < 0){ toast("Escribe un porcentaje válido"); return; }

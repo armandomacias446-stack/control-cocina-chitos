@@ -1,0 +1,15 @@
+{
+  "id": "./clientes.html",
+  "name": "Caja · Clientes · Los Chitos",
+  "short_name": "Caja Chitos",
+  "description": "Pregunta de caja: clientes nuevos, cómo nos conocieron y contactos de WhatsApp.",
+  "start_url": "./clientes.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FBF8F4",
+  "theme_color": "#D81E14",
+  "icons": [
+    { "src": "icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
