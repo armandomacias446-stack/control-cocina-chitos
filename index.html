@@ -31,7 +31,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="comun.js"></script>
+<script src="comun.js?v=2"></script>
 <script>
 (function(){
 "use strict";
@@ -273,6 +273,8 @@ function pintaCantidad(){
   var p = prod(cap.id); if(!p) return;
   var esMerma = S.tipo === "merma";
   var puede = cap.valor !== "" && parseFloat(cap.valor) > 0 && (!esMerma || cap.motivo);
+  var dudosa = C.esExcesiva(cap.valor, p.unidad) && cap.confirmada !== cap.valor;
+  if(dudosa) puede = false;
   var h = '<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="Registrar cantidad">'+
     '<div class="sheet-head"><h2>'+esc(p.nombre)+'</h2><button class="cerrar" data-cerrar="1" aria-label="Cerrar">×</button></div>'+
     '<div class="row" style="gap:7px"><span class="pill '+(esMerma?"gr":"ok")+'">'+(esMerma?"Merma":"Producción")+'</span>'+
@@ -282,6 +284,13 @@ function pintaCantidad(){
       [1,2,3,4,5,6,7,8,9].map(function(n){ return '<button data-n="'+n+'">'+n+'</button>'; }).join("")+
       '<button data-n="." class="acc">.</button><button data-n="0">0</button>'+
       '<button data-n="del" class="acc" aria-label="Borrar">⌫</button></div>';
+  if(dudosa){
+    var chica = p.unidad === "kg" ? "gramos" : "mililitros", bien = parseFloat(cap.valor)/1000;
+    h += '<div class="aviso gr"><span class="ic">⚠</span><div style="flex:1"><b>¿'+num(cap.valor)+' '+esc(p.unidad)+'?</b>'+
+      'Parece que escribiste '+chica+'. '+num(cap.valor)+' '+chica+' son '+num(bien,3)+' '+esc(p.unidad)+'.'+
+      '<div class="row" style="margin-top:10px"><button class="btn xs prim" data-corrige="'+bien+'">Usar '+num(bien,3)+' '+esc(p.unidad)+'</button>'+
+      '<button class="btn xs sec" data-confirma="1">Sí son '+num(cap.valor)+' '+esc(p.unidad)+'</button></div></div></div>';
+  }
   if(esMerma){
     h += '<div class="campo"><label>Motivo <span class="req">obligatorio</span></label><div class="chips">'+
       (CFG.MOTIVOS||[]).map(function(m){
@@ -304,6 +313,12 @@ function pintaCantidad(){
         else { if(cap.valor === "0") cap.valor = v; else if(cap.valor.length < 9) cap.valor += v; }
         pintaCantidad(); return;
       }
+      var cr = e.target.closest("[data-corrige]"), cf = e.target.closest("[data-confirma]");
+      if(cr || cf){
+        var n4 = el("notaIn"); if(n4) cap.nota = n4.value;
+        if(cr) cap.valor = String(cr.dataset.corrige); else cap.confirmada = cap.valor;
+        pintaCantidad(); return;
+      }
       var m = e.target.closest("[data-motivo]");
       if(m){ var n2 = el("notaIn"); if(n2) cap.nota = n2.value; cap.motivo = m.dataset.motivo; pintaCantidad(); return; }
       if(e.target.closest("[data-guardar]")){ var n3 = el("notaIn"); if(n3) cap.nota = n3.value; guarda(); }
@@ -319,6 +334,7 @@ async function guarda(){
     turno: S.turno, usuario: S.quien, sucursal: CFG.SUCURSAL, origen: "app"
   };
   if(S.tipo === "merma"){ doc.motivo = cap.motivo; if(cap.nota) doc.nota = cap.nota; }
+  if(C.esExcesiva(q, p.unidad)) doc.nota = C.agregaNota(doc.nota, C.CONFIRMADA);
 
   var btn = document.querySelector("[data-guardar]");
   if(btn){ btn.disabled = true; btn.textContent = "Guardando…"; }

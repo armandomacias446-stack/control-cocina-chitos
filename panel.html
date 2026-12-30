@@ -9,7 +9,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="estilos.css">
-<style>.guion{font-size:14px;color:var(--tinta-2);background:var(--superficie-2);border-radius:10px;padding:9px 12px;border-left:3px solid var(--amarillo)}</style>
+<style>.semana{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.dia{border-radius:10px;padding:7px 2px;text-align:center;font-size:12px;line-height:1.25;font-weight:600;background:var(--superficie-2);color:var(--tinta-3)}
+.dia b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.dia.ok{background:var(--ok-bg);color:var(--ok)} .dia.al{background:var(--alerta-bg);color:var(--alerta)} .dia.gr{background:var(--grave-bg);color:var(--grave)}
+.leyenda i.ok{background:var(--ok)} .leyenda i.al{background:var(--alerta)} .leyenda i.gr{background:var(--grave)}
+.guion{font-size:14px;color:var(--tinta-2);background:var(--superficie-2);border-radius:10px;padding:9px 12px;border-left:3px solid var(--amarillo)}</style>
 </head>
 <body>
 
@@ -33,7 +38,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="comun.js"></script>
+<script src="comun.js?v=2"></script>
 <script>
 (function(){
 "use strict";
@@ -101,7 +106,7 @@ async function carga(){
     if(r1.error) throw r1.error;
     var r2 = await S.sb.from("personal").select("id,nombre,activo").order("nombre");
     var regs = await traeTodo(function(){ return S.sb.from("registros")
-               .select("id,tipo,fecha,producto_id,cantidad,unidad,motivo,nota,turno,usuario,creado_en", {count:"exact"})
+               .select("id,tipo,fecha,producto_id,cantidad,unidad,motivo,nota,turno,usuario,origen,creado_en", {count:"exact"})
                .eq("sucursal", CFG.SUCURSAL).order("fecha", {ascending:false}).order("id", {ascending:false}); });
     var r4 = await S.sb.from("costos").select("producto_id,costo");
     var r5 = await S.sb.from("config").select("clave,valor").eq("clave","meta_merma").maybeSingle();
@@ -189,9 +194,20 @@ function rangoFechas(){
   }
   return [C.sumaDias(h,-6), h];
 }
-function enRango(){
-  var r = rangoFechas();
+function regsEn(r){
   return S.regs.filter(function(x){ var f = String(x.fecha).slice(0,10); return f >= r[0] && f <= r[1]; });
+}
+function sanos(lista){ return lista.filter(function(r){ return !C.esRara(r); }); }
+function periodoAnterior(){   // mismo número de días, justo antes; en "Este mes", los mismos días del mes pasado
+  var r = rangoFechas();
+  if(S.rango === "mes") return mismosDiasMesPasado(r);
+  if(S.rango === "mespasado"){ var d = C.dLocal(r[0]);
+    return [C.isoDe(new Date(d.getFullYear(), d.getMonth()-1, 1)), C.isoDe(new Date(d.getFullYear(), d.getMonth(), 0))]; }
+  return rangoPrevio(r);
+}
+function mismosDiasMesPasado(r){
+  var a = C.dLocal(r[0]), b = C.dLocal(r[1]), fin = new Date(b.getFullYear(), b.getMonth(), 0).getDate();
+  return [C.isoDe(new Date(a.getFullYear(), a.getMonth()-1, 1)), C.isoDe(new Date(b.getFullYear(), b.getMonth()-1, Math.min(b.getDate(), fin)))];
 }
 function estadoPct(p){
   if(p == null) return {c:"ok", t:"—", ic:""};
@@ -216,49 +232,45 @@ function renderPanel(){
     el("v-panel").innerHTML = h.join(""); enlazaPanel(); return;
   }
 
-  var lista = enRango();
-  if(!lista.length){
+  var rg = rangoFechas(), todos = regsEn(rg), lista = sanos(todos);
+  h.push(cardRaras());
+  if(!todos.length){
     h.push('<div class="vacio"><span class="ic">📊</span><b>Sin datos en este periodo</b>'+
       'Los indicadores aparecen en cuanto la cocina registre.</div>');
     el("v-panel").innerHTML = h.join(""); enlazaPanel(); return;
   }
 
-  var rg = rangoFechas();
   var t = C.totales(lista, S.catalogo, S.costos);
   var resumen = C.resumenProductos(lista, S.catalogo, S.costos);
-  var faltan = C.diasSinRegistro(S.regs, rg[0], rg[1]);
-
-  if(faltan.length){
-    h.push('<div class="aviso '+(faltan.length>2?"gr":"al")+'"><span class="ic">📅</span><div><b>'+
-      faltan.length+' día'+(faltan.length===1?"":"s")+' sin registro</b>'+
-      esc(faltan.slice(-6).map(C.fmtFecha).join(", "))+(faltan.length>6?" y "+(faltan.length-6)+" más":"")+
-      '</div></div>');
-  } else {
-    h.push('<div class="aviso ok"><span class="ic">✓</span><div><b>Todos los días del periodo tienen registro</b>'+
-      'La cocina está al corriente.</div></div>');
-  }
-
   var pctKg = t.kg.p > 0 ? t.kg.m/t.kg.p*100 : null;
   var pctL  = t.L.p  > 0 ? t.L.m/t.L.p*100  : null;
   var e1 = estadoPct(pctKg), e2 = estadoPct(pctL);
+  var tp = C.totales(sanos(regsEn(periodoAnterior())), S.catalogo, S.costos);
+  function antes(u){ return tp[u].p > 0 ? '<br><span class="nota">periodo anterior: '+num(tp[u].m/tp[u].p*100,1)+'%</span>' : ''; }
+  var cump = cumplimiento(todos, rg);
+  // Con días sin capturar, el % de merma engaña: no se califica hasta tener datos completos.
+  if(cump.cerrados && cump.ok < cump.cerrados*0.7){
+    if(pctKg != null) e1 = {c:"al", t:"Dato incompleto", ic:"!"};
+    if(pctL != null)  e2 = {c:"al", t:"Dato incompleto", ic:"!"};
+  }
 
   h.push('<div class="tiles">');
-  if(t.pesos > 0){
-    h.push('<div class="tile hero"><span class="k">Costo de la merma</span><span class="v">'+pesos(t.pesos)+'</span>'+
-      '<span class="v2">'+(t.pesosParcial ? "Parcial: faltan costos de algunos productos" : "Periodo completo")+'</span></div>');
-  } else {
-    h.push('<div class="tile hero" style="border-left-color:var(--borde-fuerte)"><span class="k">Costo de la merma</span>'+
-      '<span class="v" style="color:var(--tinta-3);font-size:21px">Falta capturar costos</span>'+
-      '<span class="v2">Ponle precio por kg/L a cada producto en Ajustes y verás cuánto dinero se va a la basura.</span></div>');
-  }
+  var cl = !cump.cerrados ? "" : cump.ok === cump.cerrados ? "ok" : cump.ok >= cump.cerrados*0.7 ? "alerta" : "grave";
+  h.push('<div class="tile hero" style="border-left-color:var(--'+(cl||"borde-fuerte")+')"><span class="k">Días bien capturados</span>'+
+    '<span class="v" style="color:var(--'+(cl||"tinta-3")+')">'+(cump.cerrados ? cump.ok+' de '+cump.cerrados : "—")+'</span>'+
+    '<span class="v2">'+(cump.cerrados ? "completos y el mismo día · meta: todos" : "el día de hoy sigue abierto")+'</span></div>');
+  if(t.pesos > 0)
+    h.push(tile("Costo de la merma", pesos(t.pesos), t.pesosParcial ? "Parcial: faltan costos" : "Periodo completo", "var(--merma)"));
   h.push(tile("% de merma (kg)", pctKg==null?"—":num(pctKg,1)+"%",
-          '<span class="pill '+e1.c+'">'+e1.ic+' '+e1.t+'</span>', pctKg==null?"":"var(--merma)"));
+          '<span class="pill '+e1.c+'">'+e1.ic+' '+e1.t+'</span>'+antes("kg"), pctKg==null||e1.ic==="!"?"var(--tinta-3)":"var(--merma)"));
   h.push(tile("% de merma (L)", pctL==null?"—":num(pctL,1)+"%",
-          '<span class="pill '+e2.c+'">'+e2.ic+' '+e2.t+'</span>', pctL==null?"":"var(--merma)"));
+          '<span class="pill '+e2.c+'">'+e2.ic+' '+e2.t+'</span>'+antes("L"), pctL==null||e2.ic==="!"?"var(--tinta-3)":"var(--merma)"));
   h.push(tile("Producción", t.kg.p?num(t.kg.p)+" kg":"—", t.L.p?num(t.L.p)+" L":"", "var(--prod)"));
-  var dias = {}; lista.forEach(function(r){ dias[String(r.fecha).slice(0,10)] = 1; });
-  h.push(tile("Registros", String(lista.length), Object.keys(dias).length+" días", ""));
+  var apartados = todos.length - lista.length;
+  h.push(tile("Registros", String(todos.length), apartados ? apartados+" fuera del cálculo" : "", ""));
   h.push('</div>');
+  h.push(cardCumplimiento(cump));
+  h.push(cardPersonas(todos));
 
   h.push('<div class="row"><span class="eyebrow">Gráficas en</span>'+
     '<button class="chip mini" data-uni="kg" aria-pressed="'+(S.unidad==="kg")+'">Kilos</button>'+
@@ -276,6 +288,113 @@ function renderPanel(){
   enlazaPanel();
 }
 
+/* ---------- cumplimiento de la captura ---------- */
+var MIN_DIA = CFG.MIN_REGISTROS_DIA || 5;   // con menos registros el día se marca incompleto
+function cumplimiento(lista, rg){
+  var hoy = C.hoyISO(), m = {}, dias = [], cur = rg[0], g = 0, ok = 0, cerrados = 0;
+  lista.forEach(function(r){
+    var f = String(r.fecha).slice(0,10), o = m[f] || (m[f] = {n:0, t:0});
+    o.n++; if(r.origen === "excel" || C.aTiempo(r)) o.t++;
+  });
+  while(cur <= rg[1] && cur <= hoy && g++ < 400){
+    var o = m[cur] || {n:0, t:0};
+    var e = o.t >= MIN_DIA ? "ok" : o.n >= MIN_DIA ? "tarde" : o.n ? "poco" : "sin";
+    var abierto = cur === hoy;
+    if(!abierto){ cerrados++; if(e === "ok") ok++; }
+    dias.push({f:cur, n:o.n, e:e, abierto:abierto});
+    cur = C.sumaDias(cur, 1);
+  }
+  return {dias:dias, ok:ok, cerrados:cerrados};
+}
+function cardCumplimiento(c){
+  var cls = {ok:"ok", tarde:"al", poco:"al", sin:"gr"}, txt = {ok:"a tiempo", tarde:"tarde", poco:"pocos", sin:"sin captura"};
+  var hueco = c.dias.length > 7 ? (C.dLocal(c.dias[0].f).getDay() + 6) % 7 : 0, h = "";
+  while(hueco--) h += "<span></span>";
+  return '<div class="card"><div class="card-tit"><h2>¿Se capturó cada día?</h2><span class="sub">registros por día</span></div>'+
+    '<div class="semana">'+h+c.dias.map(function(d){
+      var abierto = d.abierto && d.e !== "ok";
+      return '<div class="dia '+(abierto ? "" : cls[d.e])+'">'+esc(C.fmtFechaLarga(d.f).split(" ").slice(0,2).join(" ")).replace(" ","<br>")+
+        '<b>'+d.n+'</b>'+(abierto ? "en curso" : txt[d.e])+'</div>';
+    }).join("")+'</div>'+
+    '<p class="nota" style="margin-top:12px"><b>Tarde</b>: se anotó otro día, de memoria. <b>Pocos</b>: menos de '+MIN_DIA+
+    ' registros; seguramente falta algo. Si un día no está en verde, no tomes decisiones con su % de merma.</p></div>';
+}
+
+/* ---------- por persona ---------- */
+function cardPersonas(lista){
+  var m = {};
+  lista.forEach(function(r){
+    if(r.origen === "excel") return;
+    var k = C.sinAcentos(r.usuario).trim().toLowerCase() || "sin nombre";
+    var o = m[k] || (m[k] = {nom:r.usuario || "Sin nombre", n:0, t:0, merma:0, raras:0, dias:{}});
+    o.n++; o.dias[r.fecha] = 1;
+    if(C.aTiempo(r)) o.t++;
+    if(r.tipo === "merma") o.merma++;
+    if(C.esRara(r)) o.raras++;
+  });
+  var filas = Object.keys(m).map(function(k){ return m[k]; }).sort(function(a,b){ return b.n - a.n; });
+  if(!filas.length) return "";
+  return '<div class="card"><div class="card-tit"><h2>Quién captura</h2><span class="sub">por persona</span></div>'+
+    '<div class="tabla-wrap"><table><thead><tr><th>Persona</th><th>Registros</th><th>A tiempo</th><th>Días</th><th>Mermas</th><th>Por revisar</th></tr></thead><tbody>'+
+    filas.map(function(o){
+      var p = Math.round(o.t/o.n*100), nom = o.nom.trim();
+      return '<tr><td>'+esc(nom.charAt(0).toUpperCase()+nom.slice(1))+'</td><td class="num">'+o.n+'</td><td class="num"><span class="pill '+(p>=90?"ok":p>=60?"al":"gr")+'">'+p+'%</span></td><td class="num">'+Object.keys(o.dias).length+'</td>'+
+        '<td class="num">'+o.merma+'</td>'+
+        '<td class="num">'+(o.raras || "—")+'</td></tr>';
+    }).join("")+'</tbody></table></div>'+
+    '<p class="nota" style="margin-top:12px">Quien anota más merma no es quien más desperdicia: puede ser quien mejor registra.</p></div>';
+}
+
+/* ---------- cantidades por revisar ---------- */
+function cardRaras(){
+  var l = S.regs.filter(C.esRara);
+  if(!l.length) return "";
+  var vistos = {};
+  l.forEach(function(r){ var k = [r.fecha,r.tipo,r.producto_id,r.cantidad].join("|"); r._k = k; vistos[k] = (vistos[k]||0) + 1; });
+  return '<div class="card" style="border-left:4px solid var(--alerta)"><div class="card-tit"><h2>Cantidades por revisar</h2>'+
+    '<span class="sub">'+l.length+' en todo el historial</span></div>'+
+    '<p class="nota" style="margin:-4px 0 12px">Parecen gramos o mililitros guardados como kilos o litros. '+
+    'Ya no cuentan en los indicadores hasta que los corrijas.</p>'+
+    '<details'+(S.verRaras?" open":"")+' data-raras="1"><summary style="cursor:pointer;font-weight:700">Ver y corregir una por una</summary><div style="margin-top:8px">'+
+    l.map(function(r){
+      var p = prod(r.producto_id), u = esc(r.unidad);
+      return '<div class="fila-cfg" style="flex-wrap:wrap"><div class="cuerpo"><div style="font-weight:600">'+esc(p?p.nombre:r.producto_id)+' · '+num(r.cantidad)+' '+u+'</div>'+
+        '<div class="nota">'+esc(C.fmtFecha(r.fecha))+' · '+(r.tipo==="merma"?"Merma":"Producción")+' · '+esc(r.usuario||"Sin nombre")+
+        (vistos[r._k] > 1 ? ' · <b style="color:var(--alerta)">posible repetido</b>' : '')+'</div></div>'+
+        '<div class="row"><button class="btn xs sec" data-raro="corrige" data-id="'+r.id+'">Son '+num(r.cantidad/1000,3)+' '+u+'</button>'+
+        '<button class="btn xs sec" data-raro="confirma" data-id="'+r.id+'">Está bien</button>'+
+        '<button class="borrar" data-raro="borra" data-id="'+r.id+'" aria-label="Borrar registro">🗑</button></div></div>';
+    }).join("")+'</div></details></div>';
+}
+function resuelveRaro(accion, id){
+  var r = S.regs.filter(function(x){ return String(x.id) === String(id); })[0];
+  if(!r) return;
+  var p = prod(r.producto_id), de = num(r.cantidad)+" "+r.unidad, a = num(r.cantidad/1000,3)+" "+r.unidad;
+  var tit = {corrige:"¿Cambiar "+de+" por "+a+"?", confirma:"¿De verdad fueron "+de+"?", borra:"¿Borrar este registro?"}[accion];
+  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true">'+
+    '<div class="sheet-head"><h2>'+esc(tit)+'</h2></div>'+
+    '<p class="nota">'+esc(p?p.nombre:r.producto_id)+' · '+esc(C.fmtFechaLarga(r.fecha))+
+    (accion==="borra" ? '<br>No se puede deshacer.' : accion==="corrige" ? '<br>La cantidad original queda anotada en la nota.' : '')+'</p>'+
+    '<button class="btn '+(accion==="borra"?"merma":"prim")+'" data-si="1">Sí</button>'+
+    '<button class="btn sec" data-cerrar="1">Cancelar</button></div></div>', function(root){
+      root.onclick = async function(e){
+        if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
+        var si = e.target.closest("[data-si]"); if(!si) return;
+        si.disabled = true;
+        try{
+          var q = S.sb.from("registros"), res;
+          if(accion === "borra") res = await q.delete().eq("id", r.id).select("id");
+          else res = await q.update(accion === "corrige"
+            ? { cantidad: +r.cantidad/1000, nota: C.agregaNota(r.nota, "corregido, decía "+r.cantidad+" "+r.unidad) }
+            : { nota: C.agregaNota(r.nota, C.CONFIRMADA) }).eq("id", r.id).eq("cantidad", r.cantidad).select("id");
+          if(res.error) throw res.error;
+          if(!res.data || !res.data.length) throw new Error("sin cambios");
+          C.cierraModal(); toast(accion==="borra" ? "Registro borrado" : "Registro actualizado"); await carga();
+        }catch(err){ C.cierraModal(); toast("No se pudo guardar. Recarga e intenta de nuevo."); }
+      };
+    });
+}
+
 function tile(k,v,v2,color){
   return '<div class="tile"><span class="k">'+esc(k)+'</span>'+
     '<span class="v"'+(color?' style="color:'+color+'"':'')+'>'+v+'</span>'+
@@ -285,6 +404,8 @@ function enlazaPanel(){
   el("v-panel").onclick = function(e){
     var b;
     if((b = e.target.closest("[data-rango]"))){ S.rango = b.dataset.rango; renderPanel(); return; }
+    if((b = e.target.closest("[data-raro]"))){ resuelveRaro(b.dataset.raro, b.dataset.id); return; }
+    if(e.target.closest("[data-raras]>summary")){ S.verRaras = !S.verRaras; return; }
     if((b = e.target.closest("[data-uni]"))){ S.unidad = b.dataset.uni; renderPanel(); return; }
     if((b = e.target.closest("th[data-col]"))){
       var c = b.dataset.col;
@@ -325,7 +446,7 @@ function grafMotivos(lista){
   var top = filas[0];
   return '<div class="card"><div class="card-tit"><h2>¿Por qué se merma?</h2>'+
     '<span class="sub">'+(total>0?fmtValor(total)+" en total":"")+'</span></div>'+
-    (top && total>0 ? '<p class="nota" style="margin:-4px 0 12px">La causa más cara es <b style="color:var(--tinta)">'+
+    (top && total>0 ? '<p class="nota" style="margin:-4px 0 12px">La causa principal es <b style="color:var(--tinta)">'+
       esc(top.k)+'</b>: '+num(top.v/total*100,0)+'% de la merma del periodo.</p>' : '')+
     barras(filas, "var(--merma)")+
     '<p class="nota" style="margin-top:12px">Esta es la gráfica que más te sirve: cada causa se corrige distinto. '+
@@ -436,7 +557,7 @@ function tabla(resumen){
 }
 
 /* ================= clientes ================= */
-var PLAN_INICIO = CFG.PLAN_INICIO || "2026-11-10";   // día en que arrancó la Fase 1 del plan; las semanas se cuentan desde ahí (S1 = 10-16 nov)
+var PLAN_INICIO = CFG.PLAN_INICIO || "2026-11-09";   // un lunes: las semanas van de lunes a domingo, igual que en la junta (S1 = 9-15 nov)
 
 async function cargaClientes(){
   try{
@@ -508,10 +629,44 @@ function barrasN(filas, color, total){
       '<span class="val">'+f.v+(total ? ' · '+Math.round(f.v/total*100)+'%' : '')+'</span></div>';
   }).join("")+'</div>';
 }
-function flecha(act, prev){
-  if(!prev) return act ? "Sin dato del periodo anterior" : "";
-  var d = (act - prev) / prev * 100;
-  return (d >= 0 ? "▲ +" : "▼ ") + num(d, 0) + "% vs periodo anterior (" + prev + ")";
+/* Compara solo días ya cerrados contra los mismos días del periodo anterior.
+   Una semana a medias contra una completa siempre parecería una caída. */
+function comparaNuevos(r){
+  var ayer = C.sumaDias(C.hoyISO(), -1), corte = r[1] <= ayer ? r[1] : ayer;
+  if(corte < r[0]) return "Primer día: aún no hay con qué comparar";
+  var ahora = [r[0], corte], antes;
+  if(S.rangoC === "semana" || S.rangoC === "semanapasada") antes = [C.sumaDias(ahora[0], -7), C.sumaDias(ahora[1], -7)];
+  else if(S.rangoC === "mes" || /^\d{4}-\d{2}$/.test(S.rangoC))
+    antes = corte === r[1] ? rangoMes(C.sumaDias(r[0], -1).slice(0,7)) : mismosDiasMesPasado(ahora);
+  else antes = rangoPrevio(ahora);
+  if(antes[0] < primeraVisita()) return "Sin datos completos del periodo anterior";
+  function nuevosEn(x){ return visitasEn(x).filter(function(v){ return v.primera_vez === true; }).length; }
+  var a = nuevosEn(ahora), b = nuevosEn(antes);
+  if(!b) return "Sin dato del periodo anterior";
+  var d = (a - b) / b * 100;
+  return (d >= 0 ? "▲ +" : "▼ ") + num(d, 0) + "% · " + a + " contra " + b + (corte < r[1] ? " en los mismos días (hasta ayer)" : " del periodo anterior");
+}
+/* WhatsApp con permiso entre visitas registradas. Meta provisional: el mejor arranque fue 36%. */
+var META_WA = CFG.META_WHATSAPP || 30;
+function cardCajeras(lista){
+  var conWa = {}, m = {}, tot = 0;
+  S.contactos.forEach(function(c){ if(c.visita_id) conWa[c.visita_id] = 1; });
+  lista.forEach(function(v){
+    var k = v.usuario || "Sin nombre", o = m[k] || (m[k] = {k:k, n:0, nue:0, wa:0, dias:{}});
+    o.n++; o.dias[v.fecha] = 1; if(v.primera_vez === true) o.nue++; if(conWa[v.id]){ o.wa++; tot++; }
+  });
+  function pill(w, n){ var p = Math.round(w/n*100); return '<span class="pill '+(p>=META_WA?"ok":p>=META_WA/2?"al":"gr")+'">'+p+'%</span>'; }
+  var filas = Object.keys(m).map(function(k){ return m[k]; }).sort(function(a,b){ return b.n - a.n; });
+  return '<div class="card"><div class="card-tit"><h2>Registro por cajera</h2><span class="sub">meta de WhatsApp: '+META_WA+'%</span></div>'+
+    '<p class="nota" style="margin:-4px 0 12px"><b style="color:var(--tinta)">'+tot+' de '+lista.length+'</b> visitas dejaron su WhatsApp. '+
+    'Sin ese dato no puedes invitar a nadie a regresar.</p>'+
+    '<div class="tabla-wrap"><table><thead><tr><th>Cajera</th><th>Visitas</th><th>% WhatsApp</th><th>WhatsApp</th><th>Por día</th><th>Nuevos</th></tr></thead><tbody>'+
+    filas.map(function(o){
+      return '<tr><td>'+esc(o.k)+'</td><td class="num">'+o.n+'</td><td class="num">'+pill(o.wa, o.n)+'</td>'+
+        '<td class="num">'+o.wa+'</td><td class="num">'+num(o.n/Object.keys(o.dias).length,1)+'</td><td class="num">'+o.nue+'</td></tr>';
+    }).join("")+'</tbody></table></div>'+
+    '<p class="nota" style="margin-top:12px">Compara el <b>%</b>, no el total: depende de cuántos turnos cubrió cada una. '+
+    'Si una lo logra y otra no, pídele a la primera que enseñe cómo hace la pregunta.</p></div>';
 }
 
 function renderClientes(){
@@ -534,9 +689,8 @@ function renderClientes(){
   if(S.errorC === "error")
     h.push('<div class="aviso al"><span class="ic">⚠</span><div><b>No se pudieron leer los clientes</b>Recarga la página.</div></div>');
 
-  var r = rangoC(), lista = visitasEn(r), prev = visitasEn(rangoPrevio(r)), todo = S.rangoC === "todo";
+  var r = rangoC(), lista = visitasEn(r), todo = S.rangoC === "todo";
   var nuevos = lista.filter(function(v){ return v.primera_vez === true; });
-  var nuevosPrev = prev.filter(function(v){ return v.primera_vez === true; }).length;
   var regresan = lista.filter(function(v){ return v.primera_vez === false; });
 
   h.push('<p class="nota">'+esc(C.fmtFechaLarga(r[0]))+' al '+esc(C.fmtFechaLarga(r[1]))+'</p>');
@@ -561,12 +715,13 @@ function renderClientes(){
 
   h.push('<div class="tiles">'+
     '<div class="tile hero" style="border-left-color:var(--ok)"><span class="k">Clientes nuevos</span>'+
-      '<span class="v" style="color:var(--ok)">'+nuevos.length+'</span><span class="v2">'+esc(todo ? "desde el "+C.fmtFecha(r[0]) : flecha(nuevos.length, nuevosPrev))+'</span></div>'+
+      '<span class="v" style="color:var(--ok)">'+nuevos.length+'</span><span class="v2">'+esc(todo ? "desde el "+C.fmtFecha(r[0]) : comparaNuevos(r))+'</span></div>'+
     tile("Visitas registradas", String(lista.length), Math.round(nuevos.length/lista.length*100)+"% fueron nuevos", "")+
     tile("Regresaron", String(regresan.length), "ya nos conocían", "var(--prod)")+
     tile("WhatsApp nuevos", String(contactosEn.length), "con permiso", "")+
     '</div>');
 
+  h.push(cardCajeras(lista));
   if(todo) h.push(cardHistorial());
 
   // Número listo para el tablero semanal de Notion
@@ -597,11 +752,6 @@ function renderClientes(){
 
   h.push(cardHoras(lista));
   h.push(cardDiasSemana(lista));
-
-  h.push('<div class="card"><div class="card-tit"><h2>Quién hace la pregunta</h2><span class="sub">visitas registradas</span></div>'+
-    barrasN(cuenta(lista, function(v){ return v.usuario || "Sin nombre"; }), "var(--tinta-3)")+
-    '<p class="nota" style="margin-top:12px">Si alguien registra muy poco comparado con los tickets de su turno, no está preguntando. '+
-    'Corrígelo con él, no con el dato.</p></div>');
 
   h.push(cardContactos());
   el("v-clientes").innerHTML = h.join("");
@@ -709,12 +859,12 @@ function cardContactos(){
   return '<div class="card"><div class="card-tit"><h2>Clientes con WhatsApp</h2><span class="sub">'+u.length+' con permiso</span></div>'+
     '<p class="nota" style="margin:-4px 0 12px">Solo tú ves esta lista. Escríbeles con mensajes que valgan la pena: '+
     'un platillo nuevo, una fecha especial. Si alguien pide que no le escribas, bórralo.</p>'+
-    (u.length ? '<div class="tabla-wrap"><table><thead><tr><th>Nombre</th><th>WhatsApp</th><th>Visitas</th><th>Última</th></tr></thead><tbody>'+
+    (u.length ? '<details><summary style="cursor:pointer;font-weight:700">Ver la lista</summary><div class="tabla-wrap"><table><thead><tr><th>Nombre</th><th>WhatsApp</th><th>Visitas</th><th>Última</th></tr></thead><tbody>'+
       u.slice(0, 200).map(function(c){
         return '<tr><td>'+esc(c.nombre || "—")+'</td>'+
           '<td><a href="https://wa.me/52'+esc(c.whatsapp)+'" target="_blank" rel="noopener">'+esc(c.whatsapp)+'</a></td>'+
           '<td class="num">'+c.visitas+'</td><td class="num">'+esc(C.fmtFecha(C.isoDe(new Date(c.ultima))))+'</td></tr>';
-      }).join("")+'</tbody></table></div>' : '<p class="nota">Todavía no hay contactos guardados.</p>')+
+      }).join("")+'</tbody></table></div></details>' : '<p class="nota">Todavía no hay contactos guardados.</p>')+
     '<div class="row" style="margin-top:12px"><button class="btn sec xs" data-csvc="visitas">Descargar visitas (CSV)</button>'+
     '<button class="btn sec xs" data-csvc="contactos">Descargar contactos (CSV)</button></div></div>';
 }
