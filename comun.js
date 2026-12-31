@@ -146,7 +146,28 @@
     return faltan;
   }
 
+  /* ---------- calidad de la captura ---------- */
+
+  // Una cantidad así en kg o L casi siempre son gramos o mililitros mal escritos.
+  // La más grande bien capturada hasta dic 2026 es 13.2; la menor equivocada, 260.
+  var LIMITE = CFG.LIMITE_CANTIDAD || 50;
+  var CONFIRMADA = "cantidad confirmada";
+  function esExcesiva(cantidad, unidad) {
+    return (unidad === "kg" || unidad === "L") && +cantidad >= LIMITE;
+  }
+  function esRara(r) {
+    return esExcesiva(r.cantidad, r.unidad) && String(r.nota || "").indexOf(CONFIRMADA) < 0;
+  }
+  function agregaNota(nota, texto) { return nota ? nota + " · " + texto : texto; }
+
+  // Se capturó el mismo día. Lo anotado hasta las 4 am cuenta como del día anterior (cierre).
+  function aTiempo(r) {
+    if (!r.creado_en) return true;
+    return isoDe(new Date(new Date(r.creado_en).getTime() - 4 * 3600e3)) <= String(r.fecha).slice(0, 10);
+  }
+
   global.CH = {
+    CONFIRMADA: CONFIRMADA, esExcesiva: esExcesiva, esRara: esRara, agregaNota: agregaNota, aTiempo: aTiempo,
     CFG: CFG, AREAS: AREAS, MESES: MESES,
     p2: p2, isoDe: isoDe, hoyISO: hoyISO, dLocal: dLocal, sumaDias: sumaDias,
     fmtFecha: fmtFecha, fmtFechaLarga: fmtFechaLarga,

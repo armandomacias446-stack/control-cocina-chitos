@@ -10,455 +10,413 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="estilos.css">
+<style>
+  main{max-width:720px;padding-bottom:120px}
+  .paso{font-size:17px;font-weight:700;margin:0 0 8px}
+  .dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+  .dias button{border:2px solid var(--borde);background:var(--superficie);border-radius:10px;padding:8px 0;min-height:74px;
+    font-size:13px;font-weight:600;line-height:1.2;color:var(--tinta-2)}
+  .dias b{display:block;font-size:20px;color:var(--tinta)}
+  .dias .ok{color:var(--ok)} .dias .poco{color:var(--alerta)}
+  .dias .falta{background:var(--grave-bg);color:var(--grave);border-color:var(--grave)} .dias .falta b{color:var(--grave)}
+  .dias button[aria-pressed="true"]{background:var(--tinta);border-color:var(--tinta);color:var(--bg)}
+  .dias button[aria-pressed="true"] b{color:var(--bg)}
+  .otro{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:15px;color:var(--tinta-2)}
+  .otro input{padding:9px 12px;border:1px solid var(--borde-fuerte);border-radius:10px;background:var(--superficie)}
+  .regs{display:flex;flex-direction:column;gap:7px}
+  .rg{background:var(--superficie);border:1px solid var(--borde);border-radius:10px;padding:8px 10px 8px 14px}
+  .rg.lleno{border:2px solid var(--prod)} .rg.lleno.m{border-color:var(--merma)}
+  .rg label{display:flex;align-items:center;gap:10px}
+  .rg .nom{flex:1;min-width:0;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+  .rg .nom small{display:block;font-size:13px;color:var(--ok);font-weight:600}
+  .rg input{width:104px;height:50px;text-align:right;font-size:22px;font-weight:700;padding:0 12px;
+    border:2px solid var(--borde-fuerte);border-radius:10px;background:var(--bg)}
+  .rg .u{width:22px;font-weight:700;color:var(--tinta-3)}
+  .rg .conv{display:block;width:100%;margin-top:7px;border:0;border-radius:8px;padding:9px 11px;text-align:left;
+    background:var(--alerta-bg);color:var(--alerta);font-size:15px;font-weight:600}
+  .rg .conv u{display:block;font-weight:500}
+  .rg .mot{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0 4px}
+  .rg .mot button{border:2px solid var(--borde-fuerte);background:var(--superficie);border-radius:10px;padding:10px 12px;font-weight:600;font-size:15px}
+  .rg .mot button[aria-pressed="true"]{background:var(--merma);border-color:var(--merma);color:#fff}
+  .rg .err{color:var(--grave);font-weight:700;font-size:14px}
+  details.mas>summary{cursor:pointer;font-weight:700;padding:14px 2px;font-size:16px}
+  .guardar{position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--superficie);border-top:1px solid var(--borde);
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+  .guardar .btn{display:block;max-width:688px;margin:0 auto;background:var(--ok);color:#fff}
+  @media (prefers-color-scheme:dark){ .guardar .btn{color:#10251A} }
+  .toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+  .nombres{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:9px}
+  .nombres button{border:2px solid var(--borde-fuerte);background:var(--superficie);border-radius:var(--r);padding:19px 8px;font-size:19px;font-weight:700;overflow-wrap:anywhere}
+  .resumen{list-style:none;margin:0;padding:0;font-size:16px}
+  .resumen li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--borde)}
+  .resumen b{white-space:nowrap;font-variant-numeric:tabular-nums}
+</style>
 </head>
 <body>
 
 <header class="topbar">
   <div class="topbar-in">
     <div class="marca">Los Chitos<small>Captura de cocina</small></div>
-    <button class="quien" id="btnQuien"><i class="estado-con" id="estadoCon"></i><span id="quienTxt">Conectando…</span></button>
+    <i class="estado-con" id="estadoCon"></i>
   </div>
 </header>
 
-<main>
-  <section class="vista" id="v-capturar"></section>
-  <section class="vista" id="v-hoy" hidden></section>
+<main class="vista">
+  <div id="estado"></div>
+  <section><p class="paso">1. ¿De qué día?</p><div id="dias"></div></section>
+  <section><p class="paso">2. ¿Qué vas a anotar?</p><div class="seg" id="tipos"></div></section>
+  <section><p class="paso" id="titulo3"></p><div id="productos"></div></section>
+  <section id="registrado"></section>
 </main>
 
-<nav class="botnav"><div class="botnav-in" id="nav"></div></nav>
+<div class="guardar"><button class="btn" id="guardar" disabled>Guardar</button></div>
 <div id="modales"></div>
 <div id="toasts"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js"></script>
-<script src="comun.js"></script>
+<script src="config.js?v=2"></script>
+<script src="comun.js?v=2"></script>
 <script>
 (function(){
 "use strict";
 var C = window.CH, CFG = window.CHITOS;
 var el = C.el, esc = C.esc, num = C.num, toast = C.toast;
 
-var K_QUIEN = "chitos.quien", K_TURNO = "chitos.turno", K_COLA = "chitos.cola.v1";
+var K_COLA = "chitos.cola.v1", K_BORRADOR = "chitos.borrador.v1";
+var DIAS_ATRAS = 35, MIN_DIA = CFG.MIN_REGISTROS_DIA || 5;
 
 var S = {
   sb: null, listo: false, error: null,
   catalogo: [], personal: [], regs: [],
   cola: C.leeJSON(K_COLA, []),
-  vista: "capturar",
-  tipo: "produccion", fecha: C.hoyISO(), q: "",
-  quien: C.lee(K_QUIEN, ""), turno: C.lee(K_TURNO, CFG.TURNOS[0] || "Mañana")
+  tipo: "produccion", fecha: C.hoyISO(), hoy: C.hoyISO(),
+  borrador: C.leeJSON(K_BORRADOR, {}),   // "2026-12-30|merma" -> { pastor: {v:"3348", motivo:"", real:false} }
+  mas: false, revisa: false
 };
 
 /* ================= arranque ================= */
 function arranca(){
-  pintaNav(); render();
-  if(!C.configurado()){ S.error = "sin-configurar"; render(); return; }
-  S.sb = C.conecta();
-  if(!S.sb){ S.error = "sin-configurar"; render(); return; }
-  carga();
-  vaciaCola();
-  window.addEventListener("online", function(){ vaciaCola(); carga(); });
-  setInterval(function(){ if(!document.hidden) { carga(); vaciaCola(); } }, 90000);
-  document.addEventListener("visibilitychange", function(){ if(!document.hidden){ carga(); vaciaCola(); } });
+  Object.keys(S.borrador).forEach(function(k){ if(k.slice(0,10) < C.sumaDias(S.hoy, -DIAS_ATRAS)) delete S.borrador[k]; });
+  S.cola.forEach(function(d){ if(!d.creado_en) d.creado_en = new Date().toISOString(); });   // pendientes de la versión anterior
+  render();
+  if(!C.configurado() || !(S.sb = C.conecta())){ S.error = "sin-configurar"; render(); return; }
+  function refresca(){ if(!document.hidden){ cambioDeDia(); carga(); vaciaCola(); } }
+  carga(); vaciaCola();
+  window.addEventListener("online", refresca);
+  document.addEventListener("visibilitychange", refresca);
+  setInterval(refresca, 90000);
+}
+/* La tablet se queda prendida: al cambiar el día, la pantalla debe volver a "hoy". */
+function cambioDeDia(){
+  var h = C.hoyISO();
+  if(h === S.hoy) return;
+  if(S.fecha === S.hoy && !pendientes().length) S.fecha = h;
+  S.hoy = h; render();
 }
 
 async function carga(){
   try{
-    var desde = C.sumaDias(C.hoyISO(), -35);
     var r1 = await S.sb.from("productos").select("id,nombre,unidad,area,orden,activo")
                  .eq("activo", true).order("orden").order("nombre");
     if(r1.error) throw r1.error;
     var r2 = await S.sb.from("personal").select("id,nombre").eq("activo", true).order("nombre");
     var r3 = await S.sb.from("registros")
                  .select("id,tipo,fecha,producto_id,cantidad,unidad,motivo,nota,turno,usuario,creado_en")
-                 .eq("sucursal", CFG.SUCURSAL).gte("fecha", desde).order("creado_en", {ascending:false}).limit(2000);
+                 .eq("sucursal", CFG.SUCURSAL).gte("fecha", C.sumaDias(C.hoyISO(), -DIAS_ATRAS))
+                 .order("creado_en", {ascending:false}).limit(1000);
     if(r3.error) throw r3.error;
-    S.catalogo = r1.data || [];
-    S.personal = (r2 && r2.data) || [];
-    S.regs = r3.data || [];
+    S.catalogo = r1.data || []; S.personal = (r2 && r2.data) || []; S.regs = r3.data || [];
     S.listo = true; S.error = null;
-  }catch(e){
-    S.error = (S.catalogo.length ? "lento" : "sin-conexion");
-  }
-  render();
+  }catch(e){ S.error = S.catalogo.length ? "lento" : "sin-conexion"; }
+  // Si alguien está escribiendo, no se le mueve la pantalla.
+  if(document.activeElement && document.activeElement.matches(".rg input")){ pintaEstado(); pintaDias(); }
+  else render();
 }
 
-/* ================= cola de envío ================= */
-/* Si no hay internet, el registro se guarda en el teléfono y se manda solo
-   en cuanto vuelve la señal. Así la cocina nunca pierde una captura. */
-function encola(doc){
-  S.cola.push(doc);
-  C.guardaJSON(K_COLA, S.cola);
-  render();
+/* ================= envío =================
+   Cada registro lleva su propia hora de captura. Si el internet se corta a medio envío,
+   esa hora sirve para saber cuáles ya llegaron y no guardarlos dos veces. */
+async function envia(docs){
+  function huella(d){ return new Date(d.creado_en).getTime()+"|"+d.tipo+"|"+d.producto_id; }
+  var r = await S.sb.from("registros").select("tipo,producto_id,creado_en").in("creado_en", docs.map(function(d){ return d.creado_en; }));
+  if(r.error) throw r.error;
+  var ya = {}; (r.data || []).forEach(function(x){ ya[huella(x)] = 1; });
+  var faltan = docs.filter(function(d){ return !ya[huella(d)]; });
+  if(!faltan.length) return;
+  var w = await S.sb.from("registros").insert(faltan);
+  if(w.error) throw w.error;
 }
 var vaciando = false;
 async function vaciaCola(){
   if(vaciando || !S.sb || !S.cola.length) return;
   vaciando = true;
-  var quedan = [];
-  for(var i = 0; i < S.cola.length; i++){
-    try{
-      var r = await S.sb.from("registros").insert(S.cola[i]);
-      if(r.error) throw r.error;
-    }catch(e){ quedan.push(S.cola[i]); }
-  }
-  var enviados = S.cola.length - quedan.length;
-  S.cola = quedan; C.guardaJSON(K_COLA, S.cola);
+  var lote = S.cola.slice(), ok = false;
+  try{ await envia(lote); ok = true; }catch(e){}
+  if(ok){ S.cola = S.cola.slice(lote.length); C.guardaJSON(K_COLA, S.cola); }
   vaciando = false;
-  if(enviados > 0){ toast(enviados + (enviados === 1 ? " registro enviado" : " registros enviados")); carga(); }
-  else render();
+  if(ok){ carga(); if(S.cola.length) vaciaCola(); } else pintaEstado();
 }
 
-/* ================= derivados ================= */
+/* ================= datos ================= */
 function prod(id){ for(var i=0;i<S.catalogo.length;i++) if(S.catalogo[i].id===id) return S.catalogo[i]; return null; }
 function regsDe(fecha){
-  var dela = S.regs.filter(function(r){ return String(r.fecha).slice(0,10) === fecha; });
-  var cola = S.cola.filter(function(r){ return r.fecha === fecha; })
-    .map(function(r,i){ return Object.assign({}, r, {id:"cola-"+i, _pendiente:true}); });
-  return cola.concat(dela);
+  return S.cola.filter(function(r){ return r.fecha === fecha; })
+    .map(function(r){ return Object.assign({}, r, {_pendiente:true}); })
+    .concat(S.regs.filter(function(r){ return String(r.fecha).slice(0,10) === fecha; }));
 }
-function frecuentes(tipo){
+function hoja(tipo){ return S.borrador[S.fecha+"|"+(tipo||S.tipo)] || {}; }
+function anota(id, cambio){
+  var k = S.fecha+"|"+S.tipo, h = S.borrador[k] || (S.borrador[k] = {});
+  h[id] = Object.assign({v:"", motivo:"", real:false}, h[id], cambio);
+  if(!h[id].v) delete h[id];
+  C.guardaJSON(K_BORRADOR, S.borrador);
+}
+/* La báscula da gramos. Si escriben 3348, se guarda 3.348 kg y se ve en pantalla.
+   "real" es para el raro caso en que sí eran 60 litros. */
+function lee(d, p){
+  var n = parseFloat(String(d.v).replace(",", "."));
+  if(!(n > 0)) return null;
+  var g = C.esExcesiva(n, p.unidad);
+  return { n: g && !d.real ? Math.round(n)/1000 : n, crudo:n, gramos:g };
+}
+function pendientes(){   // lo escrito y no guardado del día elegido, producción y merma juntas
+  var l = [];
+  ["produccion","merma"].forEach(function(t){
+    var h = hoja(t);
+    Object.keys(h).forEach(function(id){
+      var p = prod(id), x = p && lee(h[id], p);
+      if(x) l.push({tipo:t, p:p, x:x, d:h[id], falta: t === "merma" && !h[id].motivo});
+    });
+  });
+  return l;
+}
+function deSiempre(){
   var c = {};
-  S.regs.forEach(function(r){ if(r.tipo === tipo) c[r.producto_id] = (c[r.producto_id]||0) + 1; });
-  return Object.keys(c).sort(function(a,b){ return c[b]-c[a]; }).slice(0,6)
-          .map(prod).filter(Boolean);
+  S.regs.forEach(function(r){ if(r.tipo === S.tipo) c[r.producto_id] = (c[r.producto_id]||0) + 1; });
+  var top = Object.keys(c).filter(prod).sort(function(a,b){ return c[b]-c[a] || (a<b?-1:1); }).slice(0,12);
+  return top;
 }
 
-/* ================= navegación ================= */
-var ICONOS = {
-  capturar:'<path d="M12 5v14M5 12h14"/>',
-  hoy:'<rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>'
-};
-function pintaNav(){
-  el("nav").innerHTML = [["capturar","Capturar"],["hoy","Lo del día"]].map(function(t){
-    return '<button data-tab="'+t[0]+'"><svg viewBox="0 0 24 24">'+ICONOS[t[0]]+'</svg>'+t[1]+'</button>';
-  }).join("");
-  el("nav").addEventListener("click", function(e){
-    var b = e.target.closest("button[data-tab]"); if(!b) return;
-    S.vista = b.dataset.tab; window.scrollTo(0,0); render();
-    if(S.vista === "hoy") carga();
-  });
-}
+/* ================= pantalla ================= */
+function render(){ pintaEstado(); pintaDias(); pintaTipos(); pintaProductos(); pintaRegistrado(); pintaBoton(); }
 
-/* ================= render ================= */
-function render(){
-  var ind = el("estadoCon");
-  ind.className = "estado-con" + (S.error ? " off" : (S.listo ? " on" : ""));
-  el("quienTxt").textContent = S.quien ? (S.quien + " · " + S.turno) : "¿Quién registra?";
-  Array.prototype.forEach.call(document.querySelectorAll("#nav button"), function(b){
-    b.setAttribute("aria-current", b.dataset.tab === S.vista ? "true" : "false");
-  });
-  el("v-capturar").hidden = S.vista !== "capturar";
-  el("v-hoy").hidden = S.vista !== "hoy";
-  if(S.vista === "capturar") renderCapturar(); else renderHoy();
-}
-
-function bloqueEstado(){
+function pintaEstado(){
+  el("estadoCon").className = "estado-con" + (S.error ? " off" : (S.listo ? " on" : ""));
   var h = "";
-  if(S.error === "sin-configurar")
-    h += '<div class="aviso gr"><span class="ic">⚙</span><div><b>Falta conectar la base de datos</b>'+
-         'Abre el archivo <b>config.js</b> y pega ahí la dirección y la llave de tu proyecto de Supabase.</div></div>';
-  else if(S.error === "sin-conexion")
-    h += '<div class="aviso gr"><span class="ic">⚠</span><div><b>Sin conexión</b>'+
-         'Puedes seguir capturando: lo que registres se guarda en este aparato y se envía solo cuando vuelva el internet.</div></div>';
-  else if(S.error === "lento")
-    h += '<div class="aviso al"><span class="ic">⏳</span><div><b>La conexión está fallando</b>'+
-         'Lo que veas puede estar desactualizado, pero lo que captures no se pierde.</div></div>';
-  if(S.cola.length)
-    h += '<div class="pendientes"><span>📤</span><span style="flex:1">'+S.cola.length+
-         (S.cola.length===1?' registro por enviar':' registros por enviar')+'</span>'+
-         '<button class="btn" data-act="reenviar">Reintentar</button></div>';
+  if(S.error === "sin-configurar") h = '<div class="aviso gr"><div><b>Falta conectar la base de datos</b>Avísale al encargado.</div></div>';
+  else if(S.error) h = '<div class="aviso al"><div><b>Sin internet</b>'+
+    (S.catalogo.length ? 'Sigue anotando: se guarda aquí y se envía solo.' : 'Conecta la tablet para cargar los productos.')+'</div></div>';
+  if(S.cola.length) h += '<div class="pendientes" style="margin-top:8px"><span style="flex:1">'+S.cola.length+' por enviar</span>'+
+    '<button class="btn" id="reenviar">Enviar ahora</button></div>';
+  el("estado").innerHTML = h; el("estado").hidden = !h;
+  if(el("reenviar")) el("reenviar").onclick = vaciaCola;
+}
+
+function pintaDias(){
+  var h = '<div class="dias">';
+  for(var i = 6; i >= 0; i--){
+    var f = C.sumaDias(S.hoy, -i), n = regsDe(f).length, a = C.fmtFechaLarga(f).split(" ");
+    var c = !S.listo ? "" : n >= MIN_DIA ? "ok" : n ? "poco" : i ? "falta" : "";
+    var t = !S.listo ? "" : n >= MIN_DIA ? "✓ listo" : n ? "faltan" : i ? "vacío" : "";
+    if(f !== S.fecha && ["|produccion","|merma"].some(function(k){ return Object.keys(S.borrador[f+k] || {}).length; })){ c = "falta"; t = "sin guardar"; }
+    h += '<button data-f="'+f+'" class="'+c+'" aria-pressed="'+(S.fecha===f)+'">'+(i ? a[0] : "hoy")+'<b>'+a[1]+'</b>'+t+'</button>';
+  }
+  var fuera = S.fecha < C.sumaDias(S.hoy, -6);
+  h += '</div><label class="otro">Un día más atrás: <input type="date" id="otra" min="'+C.sumaDias(S.hoy,-DIAS_ATRAS)+'" max="'+S.hoy+'" value="'+(fuera?S.fecha:"")+'"></label>';
+  el("dias").innerHTML = h;
+  el("dias").onclick = function(e){ var b = e.target.closest("[data-f]"); if(b) vaA(b.dataset.f); };
+  el("otra").onchange = function(){
+    var v = this.value;
+    if(v && v >= this.min && v <= this.max) vaA(v);
+  };
+}
+function vaA(f){ S.fecha = f; S.revisa = false; render(); }
+
+function pintaTipos(){
+  el("tipos").innerHTML =
+    '<button class="p" data-t="produccion" aria-pressed="'+(S.tipo==="produccion")+'">Lo que se preparó</button>'+
+    '<button class="m" data-t="merma" aria-pressed="'+(S.tipo==="merma")+'">Lo que se tiró</button>';
+  el("tipos").onclick = function(e){ var b = e.target.closest("[data-t]"); if(b){ S.tipo = b.dataset.t; S.mas = false; render(); } };
+}
+
+function pintaProductos(){
+  el("titulo3").textContent = "3. Escribe cuánto" + (S.fecha === S.hoy ? "" : " · " + C.fmtFechaLarga(S.fecha));
+  if(!S.catalogo.length){
+    el("productos").innerHTML = '<p class="nota">'+(S.error ? "No se pudieron cargar los productos." : "Cargando productos…")+'</p>'; return;
+  }
+  var ya = {};
+  regsDe(S.fecha).forEach(function(r){ if(r.tipo === S.tipo) ya[r.producto_id] = (ya[r.producto_id]||0) + (+r.cantidad||0); });
+  var top = deSiempre();
+  var arriba = S.catalogo.filter(function(p){ return top.indexOf(p.id) >= 0; });
+  var resto = S.catalogo.filter(function(p){ return top.indexOf(p.id) < 0; });
+  if(!arriba.length){ arriba = resto; resto = []; }
+  var h = hoja(), abre = S.mas || resto.some(function(p){ return h[p.id]; });
+  function fila(p){
+    var d = h[p.id];
+    return '<div class="rg'+(S.tipo==="merma"?" m":"")+(d?" lleno":"")+'" data-id="'+esc(p.id)+'"><label><span class="nom">'+esc(p.nombre)+
+      (ya[p.id] ? '<small>ya hay '+num(ya[p.id])+' '+esc(p.unidad)+'</small>' : '')+'</span>'+
+      '<input inputmode="decimal" enterkeyhint="next" autocomplete="off" maxlength="7" value="'+esc(d?d.v:"")+'">'+
+      '<span class="u">'+esc(p.unidad)+'</span></label><div class="extra">'+extra(p)+'</div></div>';
+  }
+  el("productos").innerHTML = '<div class="regs">'+arriba.map(fila).join("")+'</div>'+
+    (resto.length ? '<details class="mas"'+(abre?" open":"")+'><summary>Más productos ('+resto.length+')</summary><div class="regs">'+
+      resto.map(fila).join("")+'</div></details>' : '');
+}
+function extra(p){
+  var d = hoja()[p.id], x = d && lee(d, p), h = "";
+  if(!x) return "";
+  if(x.gramos){
+    var g = p.unidad === "kg" ? "gramos" : "mililitros";
+    h += d.real
+      ? '<button class="conv" data-real="0">Se guarda '+num(x.crudo)+' '+esc(p.unidad)+'<u>Toca aquí si eran '+g+'</u></button>'
+      : '<button class="conv" data-real="1">'+num(x.crudo)+' '+g+' = '+num(x.n,3)+' '+esc(p.unidad)+
+        '<u>Toca aquí solo si de verdad eran '+num(x.crudo)+' '+esc(p.unidad)+'</u></button>';
+  }
+  if(S.tipo === "merma")
+    h += '<div class="mot">'+(CFG.MOTIVOS||[]).map(function(m){
+      return '<button data-m="'+esc(m)+'" aria-pressed="'+(d.motivo===m)+'">'+esc(m)+'</button>'; }).join("")+'</div>'+
+      (S.revisa && !d.motivo ? '<span class="err">Elige por qué se tiró</span>' : '');
   return h;
 }
+function repinta(fila){
+  var p = prod(fila.dataset.id);
+  fila.classList.toggle("lleno", !!hoja()[p.id]);
+  fila.querySelector(".extra").innerHTML = extra(p);
+  pintaBoton();
+}
+el("productos").addEventListener("input", function(e){
+  var f = e.target.closest(".rg"); if(!f) return;
+  var limpio = e.target.value.replace(",", ".").replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+  if(limpio !== e.target.value) e.target.value = limpio;
+  anota(f.dataset.id, {v:limpio, real:false}); repinta(f);
+});
+el("productos").addEventListener("keydown", function(e){
+  if(e.key !== "Enter" || !e.target.matches(".rg input")) return;
+  e.preventDefault();
+  var l = Array.prototype.filter.call(document.querySelectorAll(".rg input"), function(i){ return i.offsetParent; });
+  var s = l[l.indexOf(e.target)+1];
+  if(s) s.focus(); else e.target.blur();
+});
+el("productos").addEventListener("click", function(e){
+  var f = e.target.closest(".rg"), b;
+  if(e.target.closest("details.mas>summary")){ S.mas = !e.target.closest("details").open; return; }
+  if(!f) return;
+  if((b = e.target.closest("[data-m]"))){ anota(f.dataset.id, {motivo:b.dataset.m}); repinta(f); }
+  else if((b = e.target.closest("[data-real]"))){ anota(f.dataset.id, {real:b.dataset.real === "1"}); repinta(f); }
+});
 
-/* ---------- captura ---------- */
-function renderCapturar(){
-  var h = [bloqueEstado()];
+function pintaBoton(){
+  var n = pendientes().length, b = el("guardar");
+  b.disabled = !n;
+  b.textContent = n ? "Guardar " + n + (n === 1 ? " producto" : " productos") : "Escribe una cantidad";
+}
 
-  if(!S.quien){
-    h.push('<div class="aviso al"><span class="ic">👤</span><div><b>Antes de empezar, dinos quién eres</b>'+
-      'Cada registro queda con tu nombre y tu turno. '+
-      '<button class="btn xs sec" data-act="quien" style="margin-top:8px">Elegir mi nombre</button></div></div>');
-  }
-
-  h.push('<div class="seg">'+
-    '<button class="p" data-tipo="produccion" aria-pressed="'+(S.tipo==="produccion")+'">Producción</button>'+
-    '<button class="m" data-tipo="merma" aria-pressed="'+(S.tipo==="merma")+'">Merma</button></div>');
-
-  var hoy = C.hoyISO(), ayer = C.sumaDias(hoy,-1);
-  h.push('<div class="row"><span class="eyebrow">Fecha</span>'+
-    '<button class="chip mini" data-fecha="'+hoy+'" aria-pressed="'+(S.fecha===hoy)+'">Hoy</button>'+
-    '<button class="chip mini" data-fecha="'+ayer+'" aria-pressed="'+(S.fecha===ayer)+'">Ayer</button>'+
-    '<input type="date" id="fechaIn" class="fecha-in" value="'+esc(S.fecha)+'" max="'+hoy+'"></div>');
-
-  if(!S.listo && !S.error){
-    h.push('<div class="vacio"><span class="ic">⏳</span><b>Cargando el catálogo…</b></div>');
-    el("v-capturar").innerHTML = h.join(""); enlaza(); return;
-  }
-  if(!S.catalogo.length){
-    h.push('<div class="vacio"><span class="ic">🍳</span><b>No hay productos cargados</b>'+
-      'Revisa que hayas corrido el archivo de base de datos en Supabase.</div>');
-    el("v-capturar").innerHTML = h.join(""); enlaza(); return;
-  }
-
-  var fr = frecuentes(S.tipo);
-  if(fr.length && !S.q){
-    h.push('<div><div class="eyebrow" style="margin-bottom:7px">Los que más registras</div><div class="chips">'+
-      fr.map(function(p){ return '<button class="chip" data-prod="'+esc(p.id)+'">'+esc(p.nombre)+'</button>'; }).join("")+
-      '</div></div>');
-  }
-
-  h.push('<input class="buscar" id="buscar" placeholder="Buscar producto…" value="'+esc(S.q)+'" autocomplete="off">');
-
-  var q = C.sinAcentos(S.q).toLowerCase();
-  var lista = S.catalogo.filter(function(p){
-    return !q || C.sinAcentos(p.nombre).toLowerCase().indexOf(q) >= 0;
+/* ================= guardar: revisar y tocar tu nombre ================= */
+function clave(n){ return C.sinAcentos(n).trim().toLowerCase(); }
+function nombres(){   // los dados de alta y quienes han capturado en las últimas 3 semanas
+  var m = {}, desde = C.sumaDias(S.hoy, -21);
+  S.personal.forEach(function(p){ m[clave(p.nombre)] = p.nombre; });
+  S.regs.forEach(function(r){
+    var k = clave(r.usuario || "");
+    if(k && !m[k] && String(r.creado_en) >= desde) m[k] = r.usuario.trim().charAt(0).toUpperCase() + r.usuario.trim().slice(1);
   });
-  var yaHoy = {};
-  regsDe(S.fecha).forEach(function(r){
-    if(r.tipo === S.tipo) yaHoy[r.producto_id] = (yaHoy[r.producto_id]||0) + (+r.cantidad||0);
-  });
-
-  if(!lista.length){
-    h.push('<div class="vacio"><span class="ic">🔎</span><b>Sin resultados</b>Revisa cómo se escribe.</div>');
-  } else {
-    C.AREAS.forEach(function(a){
-      var g = lista.filter(function(p){ return (p.area||"Otros") === a; });
-      if(!g.length) return;
-      h.push('<div><div class="grupo-tit">'+esc(a)+'</div><div class="plist">'+
-        g.map(function(p){
-          return '<button class="prod-btn" data-prod="'+esc(p.id)+'" style="border-left-color:'+
-            (S.tipo==="merma"?"var(--merma)":"var(--prod)")+'"><b>'+esc(p.nombre)+'</b>'+
-            (yaHoy[p.id] ? '<span class="hoy">'+num(yaHoy[p.id])+'</span>' : '')+
-            '<span class="u">'+esc(p.unidad)+'</span></button>';
-        }).join("")+'</div></div>');
-    });
+  return Object.keys(m).sort().map(function(k){ return m[k]; });
+}
+el("guardar").onclick = function(){
+  var l = pendientes(); if(!l.length) return;
+  var malo = l.filter(function(o){ return o.falta; })[0];
+  if(malo){
+    S.tipo = "merma"; S.revisa = true; render();
+    var f = document.querySelector('.rg[data-id="'+malo.p.id+'"]');
+    if(f) f.scrollIntoView({block:"center"});
+    toast("Falta elegir por qué se tiró"); return;
   }
-  el("v-capturar").innerHTML = h.join("");
-  enlaza();
-}
-
-function enlaza(){
-  ["v-capturar","v-hoy"].forEach(function(id){
-    el(id).onclick = function(e){
-      var b;
-      if((b = e.target.closest("[data-tipo]"))){ S.tipo = b.dataset.tipo; render(); return; }
-      if((b = e.target.closest("[data-fecha]"))){ S.fecha = b.dataset.fecha; render(); return; }
-      if((b = e.target.closest("[data-prod]"))){ abreCantidad(b.dataset.prod); return; }
-      if((b = e.target.closest("[data-del]"))){ confirmaBorrar(b.dataset.del); return; }
-      if((b = e.target.closest("[data-act]"))){
-        if(b.dataset.act === "quien") abreQuien();
-        if(b.dataset.act === "reenviar"){ toast("Enviando…"); vaciaCola(); }
-        if(b.dataset.act === "ir-capturar"){ S.vista="capturar"; window.scrollTo(0,0); render(); }
-      }
-    };
-  });
-  var fi = el("fechaIn") || el("fechaIn2");
-  if(fi) fi.onchange = function(){ if(this.value){ S.fecha = this.value; render(); } };
-  var bu = el("buscar");
-  if(bu) bu.oninput = function(){
-    S.q = this.value; var pos = this.selectionStart; render();
-    var n = el("buscar"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} }
-  };
-}
-
-/* ---------- hoja: cantidad ---------- */
-var cap = { id:null, valor:"", motivo:"", nota:"" };
-function abreCantidad(id){
-  if(!S.quien){ abreQuien(id); return; }
-  cap = { id:id, valor:"", motivo:"", nota:"" };
-  pintaCantidad();
-}
-function pintaCantidad(){
-  var p = prod(cap.id); if(!p) return;
-  var esMerma = S.tipo === "merma";
-  var puede = cap.valor !== "" && parseFloat(cap.valor) > 0 && (!esMerma || cap.motivo);
-  var h = '<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="Registrar cantidad">'+
-    '<div class="sheet-head"><h2>'+esc(p.nombre)+'</h2><button class="cerrar" data-cerrar="1" aria-label="Cerrar">×</button></div>'+
-    '<div class="row" style="gap:7px"><span class="pill '+(esMerma?"gr":"ok")+'">'+(esMerma?"Merma":"Producción")+'</span>'+
-      '<span class="nota">'+esc(C.fmtFechaLarga(S.fecha))+' · '+esc(S.turno)+' · '+esc(S.quien)+'</span></div>'+
-    '<div class="lector"><span class="n">'+(cap.valor||"0")+'</span><span class="u">'+esc(p.unidad)+'</span></div>'+
-    '<div class="numpad">'+
-      [1,2,3,4,5,6,7,8,9].map(function(n){ return '<button data-n="'+n+'">'+n+'</button>'; }).join("")+
-      '<button data-n="." class="acc">.</button><button data-n="0">0</button>'+
-      '<button data-n="del" class="acc" aria-label="Borrar">⌫</button></div>';
-  if(esMerma){
-    h += '<div class="campo"><label>Motivo <span class="req">obligatorio</span></label><div class="chips">'+
-      (CFG.MOTIVOS||[]).map(function(m){
-        return '<button class="chip mini" data-motivo="'+esc(m)+'" aria-pressed="'+(cap.motivo===m)+'">'+esc(m)+'</button>';
-      }).join("")+'</div></div>'+
-      '<div class="campo"><label>Nota (opcional)</label>'+
-      '<input id="notaIn" value="'+esc(cap.nota)+'" placeholder="Qué pasó, para poder corregirlo"></div>';
+  var nom = nombres();
+  function lista(t, tit){
+    var x = l.filter(function(o){ return o.tipo === t; });
+    return x.length ? '<div><div class="eyebrow">'+tit+'</div><ul class="resumen">'+x.map(function(o){
+      return '<li><span>'+esc(o.p.nombre)+(o.d.motivo && t === "merma" ? '<br><span class="nota">'+esc(o.d.motivo)+'</span>' : '')+'</span><b>'+num(o.x.n,3)+' '+esc(o.p.unidad)+'</b></li>'; }).join("")+'</ul></div>' : "";
   }
-  h += '<button class="btn '+(esMerma?"merma":"prim")+'" data-guardar="1"'+(puede?"":" disabled")+'>Guardar</button></div></div>';
-
-  C.abreModal(h, function(root){
-    root.onclick = function(e){
-      if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
-      var n = e.target.closest("[data-n]");
-      if(n){
-        var nt = el("notaIn"); if(nt) cap.nota = nt.value;
-        var v = n.dataset.n;
-        if(v === "del") cap.valor = cap.valor.slice(0,-1);
-        else if(v === "."){ if(cap.valor.indexOf(".") < 0) cap.valor = (cap.valor||"0") + "."; }
-        else { if(cap.valor === "0") cap.valor = v; else if(cap.valor.length < 9) cap.valor += v; }
-        pintaCantidad(); return;
-      }
-      var m = e.target.closest("[data-motivo]");
-      if(m){ var n2 = el("notaIn"); if(n2) cap.nota = n2.value; cap.motivo = m.dataset.motivo; pintaCantidad(); return; }
-      if(e.target.closest("[data-guardar]")){ var n3 = el("notaIn"); if(n3) cap.nota = n3.value; guarda(); }
-    };
-  });
-}
-
-async function guarda(){
-  var q = parseFloat(cap.valor), p = prod(cap.id);
-  if(!(q > 0) || !p) return;
-  var doc = {
-    tipo: S.tipo, fecha: S.fecha, producto_id: p.id, cantidad: q, unidad: p.unidad,
-    turno: S.turno, usuario: S.quien, sucursal: CFG.SUCURSAL, origen: "app"
-  };
-  if(S.tipo === "merma"){ doc.motivo = cap.motivo; if(cap.nota) doc.nota = cap.nota; }
-
-  var btn = document.querySelector("[data-guardar]");
-  if(btn){ btn.disabled = true; btn.textContent = "Guardando…"; }
-  try{
-    var r = await S.sb.from("registros").insert(doc);
-    if(r.error) throw r.error;
-    C.cierraModal();
-    toast((S.tipo==="merma"?"Merma: ":"Producción: ") + num(q) + " " + p.unidad + " de " + p.nombre);
-    carga();
-  }catch(e){
-    encola(doc);
-    C.cierraModal();
-    toast("Guardado en el aparato. Se enviará al volver el internet.");
-  }
-}
-
-/* ---------- hoja: quién registra ---------- */
-function abreQuien(abrirDespues){
-  var h = '<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="Quién registra">'+
-    '<div class="sheet-head"><h2>¿Quién registra?</h2><button class="cerrar" data-cerrar="1" aria-label="Cerrar">×</button></div>'+
-    '<p class="nota">Queda guardado en este aparato. Cada registro lleva tu nombre y tu turno.</p>'+
-    '<div class="campo"><label>Nombre</label><div class="chips">'+
-      (S.personal.length ? S.personal.map(function(p){
-        return '<button class="chip" data-quien="'+esc(p.nombre)+'" aria-pressed="'+(S.quien===p.nombre)+'">'+esc(p.nombre)+'</button>';
-      }).join("") : '<span class="nota">Todavía no hay personal dado de alta. Escribe tu nombre abajo.</span>')+
-    '</div></div>'+
-    '<div class="campo"><label>O escríbelo</label>'+
-    '<input id="quienIn" value="'+esc(S.quien)+'" placeholder="Tu nombre" autocomplete="off"></div>'+
-    '<div class="campo"><label>Turno</label><div class="chips">'+
-      (CFG.TURNOS||[]).map(function(t){
-        return '<button class="chip" data-turno="'+esc(t)+'" aria-pressed="'+(S.turno===t)+'">'+esc(t)+'</button>';
-      }).join("")+'</div></div>'+
-    '<button class="btn" data-ok="1">Listo</button></div></div>';
-
-  C.abreModal(h, function(root){
-    root.onclick = function(e){
-      if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
-      var q = e.target.closest("[data-quien]");
-      if(q){
-        S.quien = q.dataset.quien;
-        var i = el("quienIn"); if(i) i.value = S.quien;
-        root.querySelectorAll("[data-quien]").forEach(function(b){
-          b.setAttribute("aria-pressed", String(b.dataset.quien === S.quien)); });
-        return;
-      }
-      var t = e.target.closest("[data-turno]");
-      if(t){
-        S.turno = t.dataset.turno;
-        root.querySelectorAll("[data-turno]").forEach(function(b){
-          b.setAttribute("aria-pressed", String(b.dataset.turno === S.turno)); });
-        return;
-      }
-      if(e.target.closest("[data-ok]")){
-        var inp = el("quienIn"), v = inp ? inp.value.trim() : "";
-        if(v) S.quien = v;
-        if(!S.quien){ toast("Escribe tu nombre"); return; }
-        C.guarda(K_QUIEN, S.quien); C.guarda(K_TURNO, S.turno);
-        C.cierraModal(); render();
-        if(abrirDespues) abreCantidad(abrirDespues);
-      }
-    };
-  });
-}
-el("btnQuien").addEventListener("click", function(){ abreQuien(); });
-
-/* ---------- lo del día ---------- */
-function renderHoy(){
-  var h = [bloqueEstado()];
-  var hoy = C.hoyISO(), ayer = C.sumaDias(hoy,-1);
-  h.push('<div class="row"><span class="eyebrow">Día</span>'+
-    '<button class="chip mini" data-fecha="'+hoy+'" aria-pressed="'+(S.fecha===hoy)+'">Hoy</button>'+
-    '<button class="chip mini" data-fecha="'+ayer+'" aria-pressed="'+(S.fecha===ayer)+'">Ayer</button>'+
-    '<input type="date" id="fechaIn2" class="fecha-in" value="'+esc(S.fecha)+'" max="'+hoy+'"></div>');
-
-  var regs = regsDe(S.fecha);
-  var t = C.totales(regs, S.catalogo, null);
-  function linea(o){
-    var p = [];
-    Object.keys(o).forEach(function(u){ if(o[u] && o[u] > 0) p.push(num(o[u]) + " " + u); });
-    return p.join(" · ") || "—";
-  }
-  var prodT = {}, mermaT = {};
-  ["kg","L","pz"].forEach(function(u){ if(t[u]){ prodT[u] = t[u].p; mermaT[u] = t[u].m; } });
-
-  h.push('<div class="tiles">'+
-    '<div class="tile"><span class="k">Producción</span><span class="v" style="color:var(--prod)">'+linea(prodT)+'</span></div>'+
-    '<div class="tile"><span class="k">Merma</span><span class="v" style="color:var(--merma)">'+linea(mermaT)+'</span></div>'+
-    '</div>');
-
-  if(!regs.length){
-    h.push('<div class="vacio"><span class="ic">📋</span><b>Sin registros este día</b>'+
-      'Ve a Capturar para anotar lo que se preparó y lo que se mermó.'+
-      '<div style="margin-top:12px"><button class="btn xs sec" data-act="ir-capturar">Capturar ahora</button></div></div>');
-  } else {
-    h.push('<div class="card"><div class="card-tit"><h2>'+esc(C.fmtFechaLarga(S.fecha))+'</h2>'+
-      '<span class="sub">'+regs.length+' registro'+(regs.length===1?"":"s")+'</span></div><div class="lista">'+
-      regs.map(function(r){
-        var p = prod(r.producto_id), esM = r.tipo === "merma";
-        var reciente = r._pendiente || (r.creado_en && (Date.now() - new Date(r.creado_en).getTime()) < 2*3600*1000);
-        var meta = [r.usuario, r.turno, esM ? r.motivo : null, r.nota ? ("“"+r.nota+"”") : null,
-                    r._pendiente ? "por enviar" : null].filter(Boolean).join(" · ");
-        return '<div class="item '+(esM?"m":"p")+'"><div class="cuerpo">'+
-          '<div class="t">'+esc(p ? p.nombre : r.producto_id)+'</div>'+
-          '<div class="meta">'+esc(meta)+'</div></div>'+
-          '<div class="q '+(esM?"m":"p")+'">'+num(r.cantidad)+' <span style="font-size:12px">'+esc(r.unidad||"")+'</span></div>'+
-          (reciente && !r._pendiente ? '<button class="borrar" data-del="'+esc(r.id)+'" aria-label="Eliminar registro">🗑</button>' : '')+
-          '</div>';
-      }).join("")+'</div>'+
-      '<p class="nota" style="margin-top:12px">Un registro se puede borrar dentro de las 2 horas siguientes. '+
-      'Después solo el dueño puede corregirlo.</p></div>');
-  }
-  el("v-hoy").innerHTML = h.join("");
-  enlaza();
-}
-
-function confirmaBorrar(id){
-  var r = null;
-  S.regs.forEach(function(x){ if(String(x.id) === String(id)) r = x; });
-  if(!r) return;
-  var p = prod(r.producto_id);
-  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true">'+
-    '<div class="sheet-head"><h2>¿Eliminar este registro?</h2></div>'+
-    '<p class="nota">'+esc(p?p.nombre:r.producto_id)+' · '+num(r.cantidad)+' '+esc(r.unidad||"")+
-    '<br>Esto no se puede deshacer.</p>'+
-    '<button class="btn merma" data-si="1">Sí, eliminar</button>'+
-    '<button class="btn sec" data-cerrar="1">Cancelar</button></div></div>', function(root){
-      root.onclick = async function(e){
+  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="Guardar">'+
+    '<div class="sheet-head"><h2>'+esc(C.fmtFechaLarga(S.fecha))+'</h2><button class="cerrar" data-cerrar="1" aria-label="Cerrar">×</button></div>'+
+    lista("produccion","Se preparó")+lista("merma","Se tiró")+
+    '<p class="paso" style="margin:4px 0 0">Si está bien, toca tu nombre y se guarda</p>'+
+    '<div class="nombres">'+nom.map(function(n){ return '<button data-nom="'+esc(n)+'">'+esc(n)+'</button>'; }).join("")+'</div>'+
+    '<div class="row" style="flex-wrap:nowrap"><input id="otroNom" class="buscar" maxlength="40" placeholder="Otro nombre" autocomplete="off">'+
+    '<button class="btn sec" style="width:auto" data-otro="1">Guardar</button></div></div></div>', function(root){
+      root.onclick = function(e){
         if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
-        if(e.target.closest("[data-si]")){
-          try{
-            var res = await S.sb.from("registros").delete().eq("id", r.id);
-            if(res.error) throw res.error;
-            C.cierraModal(); toast("Registro eliminado"); carga();
-          }catch(err){
-            C.cierraModal(); toast("Ya pasaron las 2 horas: pídele al dueño que lo corrija.");
-          }
+        var b = e.target.closest("[data-nom]");
+        if(b) return guarda(l, b.dataset.nom);
+        if(e.target.closest("[data-otro]")){
+          var v = el("otroNom").value.trim().replace(/\s+/g," ");
+          if(v.length < 2){ toast("Escribe tu nombre"); return; }
+          var igual = nom.filter(function(n){ return clave(n) === clave(v); })[0];
+          guarda(l, igual || v.charAt(0).toUpperCase() + v.slice(1));
         }
       };
     });
+};
+var guardando = false;
+async function guarda(l, quien){
+  if(guardando) return;
+  guardando = true;
+  var t0 = Date.now(), h = new Date().getHours(), dia = S.fecha, eraHoy = dia === C.hoyISO();
+  var docs = l.map(function(o, i){
+    // Todas las filas llevan las mismas columnas: así se insertan juntas, todas o ninguna.
+    return { tipo:o.tipo, fecha:dia, producto_id:o.p.id, cantidad:o.x.n, unidad:o.p.unidad,
+      motivo: o.tipo === "merma" ? o.d.motivo : null, nota: o.x.gramos && o.d.real ? C.CONFIRMADA : null,
+      turno: eraHoy ? (h < 17 ? "Mañana" : "Tarde") : null,
+      usuario:quien, sucursal:CFG.SUCURSAL, origen:"app", creado_en:new Date(t0 + i).toISOString() };
+  });
+  // Primero al aparato y luego a la base: aunque se apague la tablet, no se pierde.
+  S.cola = S.cola.concat(docs); C.guardaJSON(K_COLA, S.cola);
+  delete S.borrador[dia+"|produccion"]; delete S.borrador[dia+"|merma"]; C.guardaJSON(K_BORRADOR, S.borrador);
+  S.revisa = false; S.mas = false;
+  C.cierraModal(); render(); window.scrollTo(0,0);
+  toast("Guardado. Gracias, " + quien);
+  guardando = false;
+  vaciaCola();
 }
+
+/* ================= lo que ya está registrado ================= */
+function cuando(r){
+  if(!r.creado_en) return "";
+  var d = new Date(r.creado_en), hh = C.p2(d.getHours())+":"+C.p2(d.getMinutes()), f = C.isoDe(d);
+  return f === String(r.fecha).slice(0,10) ? hh : "anotado el "+C.fmtFecha(f)+" a las "+hh;
+}
+function pintaRegistrado(){
+  var l = regsDe(S.fecha);
+  if(!S.listo || !l.length){ el("registrado").innerHTML = ""; return; }
+  el("registrado").innerHTML = '<p class="paso">Ya registrado · '+esc(C.fmtFechaLarga(S.fecha))+'</p><div class="lista">'+l.map(function(r){
+    var p = prod(r.producto_id), m = r.tipo === "merma";
+    var borra = !r._pendiente && r.creado_en && Date.now() - new Date(r.creado_en).getTime() < 2*3600e3;
+    return '<div class="item '+(m?"m":"p")+'"><div class="cuerpo"><div class="t">'+esc(p?p.nombre:r.producto_id)+'</div><div class="meta">'+
+      esc([m ? "Se tiró: "+(r.motivo||"sin motivo") : "Se preparó", r.usuario, r._pendiente ? "por enviar" : cuando(r)].filter(Boolean).join(" · "))+'</div></div>'+
+      '<div class="q '+(m?"m":"p")+'">'+num(r.cantidad,3)+' '+esc(r.unidad||"")+'</div>'+
+      (borra ? '<button class="btn xs sec" data-del="'+esc(r.id)+'">Borrar</button>' : '')+'</div>';
+  }).join("")+'</div><p class="nota" style="margin-top:10px">¿Te equivocaste? Tienes 2 horas para borrarlo y anotarlo bien. Después, avísale al encargado.</p>';
+}
+el("registrado").onclick = function(e){
+  var b = e.target.closest("[data-del]"); if(!b) return;
+  var r = S.regs.filter(function(x){ return String(x.id) === b.dataset.del; })[0]; if(!r) return;
+  var p = prod(r.producto_id);
+  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-head"><h2>¿Borrar este registro?</h2></div>'+
+    '<p>'+esc(p?p.nombre:r.producto_id)+' · '+num(r.cantidad,3)+' '+esc(r.unidad||"")+'</p>'+
+    '<button class="btn merma" data-si="1">Sí, borrar</button><button class="btn sec" data-cerrar="1">No</button></div></div>', function(root){
+      root.onclick = async function(ev){
+        if(ev.target.dataset && ev.target.dataset.cerrar){ C.cierraModal(); return; }
+        if(!ev.target.closest("[data-si]")) return;
+        ev.target.disabled = true;
+        try{
+          var res = await S.sb.from("registros").delete().eq("id", r.id).select("id");
+          if(res.error || !res.data || !res.data.length) throw 0;
+          toast("Borrado");
+        }catch(err){ toast("No se pudo borrar. Avísale al encargado."); }
+        C.cierraModal(); carga();
+      };
+    });
+};
 
 arranca();
 })();
