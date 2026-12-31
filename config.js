@@ -18,11 +18,8 @@ window.CHITOS = {
   MOTIVOS: [
     "Se echó a perder",
     "Sobró del servicio",
-    "Se quemó o mal cocido",
+    "Salió mal",
     "Se cayó o derramó",
-    "Mal almacenado",
-    "Error de preparación",
-    "Devolución del cliente",
     "Otro"
   ]
 };
