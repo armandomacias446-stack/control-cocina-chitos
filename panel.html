@@ -11,6 +11,13 @@
 <link rel="stylesheet" href="estilos.css">
 <style>.semana{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .dia{border-radius:10px;padding:7px 2px;text-align:center;font-size:12px;line-height:1.25;font-weight:600;background:var(--superficie-2);color:var(--tinta-3)}
+button.dia{border:0;cursor:pointer;width:100%}
+.nav-dia{display:grid;grid-template-columns:52px 1fr 52px;gap:8px}
+.nav-dia button,.nav-dia input{height:48px;border:1px solid var(--borde-fuerte);border-radius:10px;background:var(--superficie);font-weight:700;text-align:center;width:100%}
+.nav-dia button{font-size:24px} .nav-dia button:disabled{opacity:.35}
+.pd{border-bottom:1px solid var(--borde);padding:11px 0} .pd:last-child{border-bottom:0}
+.pd-t{display:flex;align-items:baseline;gap:10px} .pd-t b{flex:1;min-width:0;font-size:16px} .pd-t strong{font-size:18px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pd-r{display:flex;align-items:center;gap:10px;margin-top:6px} .pd-r .nota{flex:1;min-width:0;overflow-wrap:anywhere}
 .dia b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
 .dia.ok{background:var(--ok-bg);color:var(--ok)} .dia.al{background:var(--alerta-bg);color:var(--alerta)} .dia.gr{background:var(--grave-bg);color:var(--grave)}
 .leyenda i.ok{background:var(--ok)} .leyenda i.al{background:var(--alerta)} .leyenda i.gr{background:var(--grave)}
@@ -49,7 +56,7 @@ var S = {
   sb:null, sesion:null, listo:false, error:null,
   catalogo:[], personal:[], regs:[], costos:{}, meta:3,
   vista:"panel", rango:"7d", unidad:"kg",
-  orden:{col:"merma", dir:-1},
+  orden:{col:"merma", dir:-1}, dia:C.hoyISO(),
   visitas:[], contactos:[], empleadas:[], errorC:null, rangoC:"semana", agrupaC:"semana"
 };
 
@@ -184,6 +191,7 @@ function pintaNav(){
 function prod(id){ for(var i=0;i<S.catalogo.length;i++) if(S.catalogo[i].id===id) return S.catalogo[i]; return null; }
 function rangoFechas(){
   var h = C.hoyISO(), d = C.dLocal(h);
+  if(S.rango === "dia") return [S.dia,S.dia];
   if(S.rango === "hoy") return [h,h];
   if(S.rango === "7d")  return [C.sumaDias(h,-6), h];
   if(S.rango === "30d") return [C.sumaDias(h,-29), h];
@@ -223,7 +231,7 @@ function renderPanel(){
     h.push('<div class="aviso al"><span class="ic">⚠</span><div><b>No se pudieron leer los datos</b>Recarga la página.</div></div>');
 
   h.push('<div class="chips">'+
-    [["hoy","Hoy"],["7d","7 días"],["30d","30 días"],["mes","Este mes"],["mespasado","Mes pasado"]].map(function(r){
+    [["dia","Un día"],["hoy","Hoy"],["7d","7 días"],["30d","30 días"],["mes","Este mes"],["mespasado","Mes pasado"]].map(function(r){
       return '<button class="chip mini" data-rango="'+r[0]+'" aria-pressed="'+(S.rango===r[0])+'">'+r[1]+'</button>';
     }).join("")+'</div>');
 
@@ -231,6 +239,8 @@ function renderPanel(){
     h.push('<div class="vacio"><span class="ic">⏳</span><b>Cargando los datos…</b></div>');
     el("v-panel").innerHTML = h.join(""); enlazaPanel(); return;
   }
+
+  if(S.rango === "dia"){ h.push(vistaDia()); el("v-panel").innerHTML = h.join(""); enlazaPanel(); return; }
 
   var rg = rangoFechas(), todos = regsEn(rg), lista = sanos(todos);
   h.push(cardRaras());
@@ -313,11 +323,105 @@ function cardCumplimiento(c){
   return '<div class="card"><div class="card-tit"><h2>¿Se capturó cada día?</h2><span class="sub">registros por día</span></div>'+
     '<div class="semana">'+h+c.dias.map(function(d){
       var abierto = d.abierto && d.e !== "ok";
-      return '<div class="dia '+(abierto ? "" : cls[d.e])+'">'+esc(C.fmtFechaLarga(d.f).split(" ").slice(0,2).join(" ")).replace(" ","<br>")+
-        '<b>'+d.n+'</b>'+(abierto ? "en curso" : txt[d.e])+'</div>';
+      return '<button class="dia '+(abierto ? "" : cls[d.e])+'" data-dia="'+d.f+'">'+esc(C.fmtFechaLarga(d.f).split(" ").slice(0,2).join(" ")).replace(" ","<br>")+
+        '<b>'+d.n+'</b>'+(abierto ? "en curso" : txt[d.e])+'</button>';
     }).join("")+'</div>'+
-    '<p class="nota" style="margin-top:12px"><b>Tarde</b>: se anotó otro día, de memoria. <b>Pocos</b>: menos de '+MIN_DIA+
+    '<p class="nota" style="margin-top:12px"><b style="color:var(--tinta)">Toca un día para revisarlo completo.</b> <b>Tarde</b>: se anotó otro día, de memoria. <b>Pocos</b>: menos de '+MIN_DIA+
     ' registros; seguramente falta algo. Si un día no está en verde, no tomes decisiones con su % de merma.</p></div>';
+}
+
+/* ---------- un día completo, para comparar con lo que se hizo ---------- */
+/* "Lo usual" es la mediana del total diario de cada producto en los 30 días anteriores. */
+function usualAntesDe(dia){
+  var m = {}, dias = {};
+  sanos(regsEn([C.sumaDias(dia,-30), C.sumaDias(dia,-1)])).forEach(function(r){
+    if(r.tipo !== "produccion") return;
+    var f = String(r.fecha).slice(0,10), o = m[r.producto_id] || (m[r.producto_id] = {});
+    o[f] = (o[f]||0) + (+r.cantidad||0); dias[f] = 1;
+  });
+  var total = Object.keys(dias).length, sal = {};
+  Object.keys(m).forEach(function(id){
+    var v = Object.keys(m[id]).map(function(f){ return m[id][f]; }).sort(function(a,b){ return a-b; }), k = v.length;
+    sal[id] = { med: k%2 ? v[(k-1)/2] : (v[k/2-1]+v[k/2])/2, dias:k, frecuente: total >= 5 && k/total >= 0.5 };
+  });
+  return sal;
+}
+function vistaDia(){
+  var d = S.dia, hoy = C.hoyISO(), l = regsEn([d,d]), us = usualAntesDe(d), h = [];
+  h.push('<div class="nav-dia"><button data-dia="'+C.sumaDias(d,-1)+'" aria-label="Día anterior">‹</button>'+
+    '<input type="date" id="diaIn" value="'+d+'" max="'+hoy+'" aria-label="Elegir día">'+
+    '<button data-dia="'+C.sumaDias(d,1)+'" aria-label="Día siguiente"'+(d>=hoy?" disabled":"")+'>›</button></div>');
+  h.push('<h2 style="font-size:24px">'+esc(C.fmtFechaLarga(d))+(d===hoy?" · hoy":"")+'</h2>');
+  if(!l.length){
+    h.push('<div class="vacio"><b>La cocina no registró nada este día</b>Si sí se trabajó, pídeles que lo llenen desde su pantalla: pueden regresar a esta fecha.</div>');
+    return h.join("");
+  }
+  var t = C.totales(sanos(l), S.catalogo, null), tarde = l.filter(function(r){ return r.origen !== "excel" && !C.aTiempo(r); }).length, raras = l.filter(C.esRara).length;
+  function suma(k){ return ["kg","L","pz"].filter(function(u){ return t[u] && t[u][k] > 0; }).map(function(u){ return num(t[u][k])+" "+u; }).join(" · ") || "Nada"; }
+  h.push('<div class="tiles">'+tile("Se preparó", '<span style="font-size:22px">'+suma("p")+'</span>', "", "var(--prod)")+
+    tile("Se tiró", '<span style="font-size:22px">'+suma("m")+'</span>', "", "var(--merma)")+'</div>');
+  if(tarde) h.push('<div class="aviso al"><div><b>'+(tarde===l.length ? "Todo se anotó otro día" : tarde+" de "+l.length+" registros se anotaron otro día")+'</b>Se escribieron de memoria: revísalos con más cuidado.</div></div>');
+  if(raras) h.push('<div class="aviso al"><div><b>'+raras+(raras===1?" cantidad parece":" cantidades parecen")+' gramos en lugar de kilos</b>No se suman arriba hasta que las corrijas.</div></div>');
+  h.push(listaDia(l, "produccion", us));
+  var faltan = Object.keys(us).filter(function(id){
+    return us[id].frecuente && prod(id) && !l.some(function(r){ return r.tipo === "produccion" && r.producto_id === id; }); });
+  if(faltan.length) h.push('<div class="card"><div class="card-tit"><h2>No se anotó</h2><span class="sub">y casi siempre se prepara</span></div>'+
+    faltan.map(function(id){ return '<div class="pd pd-t"><b>'+esc(prod(id).nombre)+'</b><span class="nota">usual: '+num(us[id].med)+' '+esc(prod(id).unidad)+'</span></div>'; }).join("")+
+    '<p class="nota" style="margin-top:12px">Puede ser que quedara del día anterior o que se les olvidó. Pregunta antes de darlo por error.</p></div>');
+  h.push(listaDia(l, "merma", us));
+  return h.join("");
+}
+function listaDia(l, tipo, us){
+  var m = {}, orden = [], esM = tipo === "merma";
+  l.forEach(function(r){ if(r.tipo !== tipo) return; if(!m[r.producto_id]){ m[r.producto_id] = []; orden.push(r.producto_id); } m[r.producto_id].push(r); });
+  orden.sort(function(a,b){ var x = prod(a), y = prod(b); return (x?x.nombre:a).localeCompare(y?y.nombre:b); });
+  return '<div class="card"><div class="card-tit"><h2>'+(esM?"Lo que se tiró":"Lo que se preparó")+'</h2><span class="sub">'+orden.length+' producto'+(orden.length===1?"":"s")+'</span></div>'+
+    (orden.length ? orden.map(function(id){
+      var p = prod(id), rs = m[id], tot = rs.reduce(function(s,r){ return s + (+r.cantidad||0); }, 0), u = esc(rs[0].unidad), o = us[id], nota = "";
+      if(!esM && o && o.dias >= 3){
+        var alto = tot > o.med*2, bajo = tot < o.med/2;
+        nota = '<div class="nota">usual: '+num(o.med)+' '+u+(alto||bajo ? ' <span class="pill al">'+(alto?"más del doble":"menos de la mitad")+'</span>' : '')+'</div>';
+      }
+      return '<div class="pd"><div class="pd-t"><b>'+esc(p?p.nombre:id)+'</b><strong style="color:var(--'+(esM?"merma":"prod")+')">'+num(tot,3)+' '+u+'</strong></div>'+nota+
+        rs.map(function(r){
+          var c = r.creado_en ? new Date(r.creado_en) : null, f = c ? C.isoDe(c) : "", hh = c ? C.p2(c.getHours())+":"+C.p2(c.getMinutes()) : "";
+          var cu = r.origen === "excel" ? "importado de Excel" : f === String(r.fecha).slice(0,10) ? hh : "anotado el "+C.fmtFecha(f)+" "+hh;
+          return '<div class="pd-r"><span class="nota">'+esc([rs.length > 1 ? num(r.cantidad,3)+" "+r.unidad : "", r.usuario || "Sin nombre", cu, esM ? r.motivo : "", r.nota].filter(Boolean).join(" · "))+'</span>'+
+            '<button class="btn xs sec" data-corrige="'+r.id+'">Corregir</button></div>';
+        }).join("")+'</div>';
+    }).join("") : '<p class="nota">'+(esM ? "No se anotó merma. Confirma si de verdad no se tiró nada." : "No se anotó producción.")+'</p>')+'</div>';
+}
+function corrigeRegistro(id){
+  var r = S.regs.filter(function(x){ return String(x.id) === String(id); })[0]; if(!r) return;
+  var p = prod(r.producto_id), seguro = false;
+  C.abreModal('<div class="sheet-bg" data-cerrar="1"><div class="sheet" role="dialog" aria-modal="true" aria-label="Corregir registro">'+
+    '<div class="sheet-head"><h2>'+esc(p?p.nombre:r.producto_id)+'</h2><button class="cerrar" data-cerrar="1" aria-label="Cerrar">×</button></div>'+
+    '<p class="nota" style="margin:0">'+(r.tipo==="merma"?"Se tiró":"Se preparó")+' · '+esc(C.fmtFechaLarga(r.fecha))+' · '+esc(r.usuario||"Sin nombre")+'</p>'+
+    '<div class="campo"><label for="cantIn">Cantidad correcta en '+esc(r.unidad)+'</label><input id="cantIn" inputmode="decimal" autocomplete="off" style="font-size:24px;font-weight:700" value="'+esc(r.cantidad)+'"></div>'+
+    '<p class="nota" id="errCant" hidden style="color:var(--grave);font-weight:700;margin:0"></p>'+
+    '<button class="btn prim" data-ok="1">Guardar corrección</button><button class="btn sec" data-borra="1">Borrar este registro</button></div></div>', function(root){
+      function falla(t){ var x = el("errCant"); x.hidden = false; x.textContent = t; }
+      root.onclick = async function(e){
+        if(e.target.dataset && e.target.dataset.cerrar){ C.cierraModal(); return; }
+        var ok = e.target.closest("[data-ok]"), bo = e.target.closest("[data-borra]"), res;
+        if(!ok && !bo) return;
+        var txt = el("cantIn").value.trim().replace(",", "."), n = /^\d*\.?\d+$/.test(txt) ? +txt : 0;
+        if(ok){
+          if(!(n > 0)) return falla("Escribe una cantidad mayor a cero.");
+          if(C.esExcesiva(n, r.unidad)) return falla("Son demasiados "+r.unidad+". ¿Escribiste gramos? "+num(n)+" gramos son "+num(n/1000,3)+".");
+          if(n === +r.cantidad){ C.cierraModal(); return; }
+        } else if(!seguro){ seguro = true; bo.textContent = "Toca otra vez para borrarlo"; return; }
+        (ok||bo).disabled = true;
+        try{
+          var q = S.sb.from("registros");
+          res = ok ? await q.update({ cantidad:n, nota:C.agregaNota(r.nota, "corregido, decía "+r.cantidad+" "+r.unidad) }).eq("id", r.id).eq("cantidad", r.cantidad).select("id")
+                   : await q.delete().eq("id", r.id).select("id");
+          if(res.error) throw res.error;
+          if(!res.data || !res.data.length) throw new Error("sin cambios");
+          C.cierraModal(); toast(ok ? "Corregido" : "Borrado"); await carga();
+        }catch(err){ C.cierraModal(); toast("No se pudo guardar. Recarga e intenta de nuevo."); }
+      };
+    });
 }
 
 /* ---------- por persona ---------- */
@@ -404,6 +508,8 @@ function enlazaPanel(){
   el("v-panel").onclick = function(e){
     var b;
     if((b = e.target.closest("[data-rango]"))){ S.rango = b.dataset.rango; renderPanel(); return; }
+    if((b = e.target.closest("[data-dia]"))){ S.rango = "dia"; S.dia = b.dataset.dia; window.scrollTo(0,0); renderPanel(); return; }
+    if((b = e.target.closest("[data-corrige]"))){ corrigeRegistro(b.dataset.corrige); return; }
     if((b = e.target.closest("[data-raro]"))){ resuelveRaro(b.dataset.raro, b.dataset.id); return; }
     if(e.target.closest("[data-raras]>summary")){ S.verRaras = !S.verRaras; return; }
     if((b = e.target.closest("[data-uni]"))){ S.unidad = b.dataset.uni; renderPanel(); return; }
@@ -413,6 +519,8 @@ function enlazaPanel(){
       renderPanel(); return;
     }
   };
+  var f = el("diaIn");
+  if(f) f.onchange = function(){ if(this.value && this.value <= C.hoyISO()){ S.dia = this.value; renderPanel(); } };
 }
 
 /* ---------- gráficas ---------- */
